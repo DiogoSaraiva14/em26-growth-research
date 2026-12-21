@@ -90,3 +90,16 @@ pa_ceiling=4.7
 dec_mult_mid=0.5
 dec_mult_old=0.95
 attr_dec_rate=0.03
+
+# stall: prospects (<= stall_age) with room (>= stall_head stars) in a poor environment (q below the world centre by stall_t+) may stall: steady arc, LogG - stall_lg
+stall_max=0.5
+stall_age=23
+stall_head=0.3
+stall_t=0.05
+stall_lg=0.35
+# a prospect who changes organisation gets a fresh arc
+redraw_move=1
+redraw_age=24
+# Leader mentoring by the best coach (Tactic) and analyst (Analysis) of the team: up to lead_ment points a year at S=1 (IGL full, others half), age <= lead_age
+lead_ment=2.5
+lead_age=30

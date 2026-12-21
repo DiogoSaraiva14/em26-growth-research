@@ -1,3 +1,12 @@
-# players allowed a potential near 5 stars (the apex of each role); everybody else is compressed/capped by pa_comp_from / pa_comp_slope / pa_ceiling
-donk
-ZywOo
+# potential in stars, fixed per player (curated against the HLTV top-20 of 2025); "id" alone = exempt from the PA tail compression
+# apex of each role
+donk=5.00
+ZywOo=4.98
+# near-apex young stars: m0NESY plays at ZywOo level on a good day, kyousuke is the next rifler prodigy
+m0NESY=4.95
+kyousuke=4.92
+# HLTV 2025 top-20 youngsters whose database potential sits below their standing (rank 6, 7, 8, 13)
+molodoy=4.65
+flameZ=4.65
+frozen=4.50
+Senzu=4.65

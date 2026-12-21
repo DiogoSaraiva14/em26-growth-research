@@ -390,9 +390,11 @@ namespace EM26GrowthV2
 
     public static class Apex
     {
-        static readonly HashSet<string> S = new HashSet<string>();
-        public static void Load(string f) { if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { var t = l.Trim(); if (t != "" && !t.StartsWith("#")) S.Add(t); } }
-        public static bool Has(string id) { return S.Contains(id); }
+        static readonly Dictionary<string, float> S = new Dictionary<string, float>();
+        // growthv2-apex.txt: "id=stars" fixes a player's potential (curated from HLTV); a bare "id" exempts him from the PA tail compression
+        public static void Load(string f) { if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { var t = l.Trim(); if (t == "" || t.StartsWith("#")) continue; var kv = t.Split('='); S[kv[0].Trim()] = kv.Length > 1 ? P.F(kv[1].Trim()) : float.NaN; } }
+        public static bool Has(string id) { return S.ContainsKey(id); }
+        public static bool TryPa(string id, out float pa) { return S.TryGetValue(id, out pa) && !float.IsNaN(pa); }
     }
 
     public static class Shape
@@ -418,9 +420,10 @@ namespace EM26GrowthV2
             {
                 if (!Plugin.Apply.Value || !Th.Has("pot_shift_cap") || pl == null) return;
                 float drawn = Convert.ToSingle(pl.GetType().GetField("PotDrawn").GetValue(pl)); if (drawn < 0f) return;
-                float cap = drawn + Th.G("pot_shift_cap"); if (__result > cap) __result = cap;
+                float cap = drawn + Th.G("pot_shift_cap"); if (__result > cap && !Apex.TryPa(id, out _)) __result = cap;
                 // PA tail: only the apex players (growthv2-apex.txt) may have a potential near 5 stars; everybody else is compressed above pa_comp_from and capped at pa_ceiling,
                 // never below his current rating (so veterans are not touched). Variable PA (the mod draws +-0.5 stars for kids) stays, the jackpot tail goes.
+                if (Apex.TryPa(id, out float fixedPa)) { float c0 = 0f; try { var u0 = Ctx.User; if (u0 != null && Convert.ToString(u0.GetType().GetProperty("Id")?.GetValue(u0)) == id) c0 = Ctx.Num(u0, "Rating"); if (float.IsNaN(c0)) c0 = 0f; } catch { } __result = Math.Max(fixedPa * 4f, c0); return; }
                 if (Th.Has("pa_ceiling") && !Apex.Has(id)) { float cr = 0f; try { var u = Ctx.User; if (u != null && Convert.ToString(u.GetType().GetProperty("Id")?.GetValue(u)) == id) cr = Ctx.Num(u, "Rating"); if (float.IsNaN(cr)) cr = 0f; } catch { }
                     float f = Th.G("pa_comp_from") * 4f, r = __result; if (r > f) r = f + (r - f) * Th.G("pa_comp_slope"); r = Math.Min(r, Th.G("pa_ceiling") * 4f); __result = Math.Max(r, Math.Min(cr, __result)); }
                 float pb = Primes.ActiveBonus(id, Primes.Today); if (pb > 0f) __result = Math.Min(20f, Math.Max(__result, drawn + pb * 4f));
@@ -432,8 +435,46 @@ namespace EM26GrowthV2
         // and a low-CA player may have a 20 in Grenades. The only rule is CA <= PA(+prime): CA is estimated from the CA-weighted attributes (Skill excluded: derived from aim).
         static int guardHits; static readonly int[] CaIdx = { 1, 2, 4, 5, 6, 8, 9, 15, 16, 17, 18, 19 };
         static readonly float[] CaW = { 0.55f, 2.08f, 1.34f, 1.19f, 0.59f, 0.41f, 1.5f, 1.25f, 1.12f, 0.06f, 0.33f, 0.45f };
+        // Leader mentoring: the mod's Leader growth ignores the staff (regression: coach Tactic / analyst Analysis coefficients ~0), so top teams do not breed leaders and the supply thins.
+        // Here the best coach (Tactic) and best analyst (Analysis) of the player's team lift Leader towards his LeadCap: +lead_ment * S points a year at the best staff (S 0..1), IGL full, others half, up to age lead_age.
+        static readonly Dictionary<string, KeyValuePair<int, float>> StaffQ = new Dictionary<string, KeyValuePair<int, float>>(); static int mentLogged;
+        static object StaffOf(string roleName, string team)
+        {
+            var ds = AccessTools.TypeByName("DataStaffs"); var m = AccessTools.Method(ds, "GetByRoleAndTeam"); var rt = m.GetParameters()[0].ParameterType;
+            var nm = Enum.GetNames(rt).FirstOrDefault(n => n.IndexOf(roleName, StringComparison.OrdinalIgnoreCase) >= 0); if (nm == null) return null;
+            return m.Invoke(null, new object[] { Enum.Parse(rt, nm), team });
+        }
+        static float StaffAttr(object staff, string attr)
+        {
+            if (staff == null) return float.NaN; var m = staff.GetType().GetMethod("GetAttributeLevel"); if (m == null) return float.NaN; var at = m.GetParameters()[0].ParameterType;
+            var nm = Enum.GetNames(at).FirstOrDefault(n => string.Equals(n, attr, StringComparison.OrdinalIgnoreCase)); if (nm == null) return float.NaN; return Convert.ToSingle(m.Invoke(staff, new object[] { Enum.Parse(at, nm) }));
+        }
+        static float TeamQ(string team)
+        {
+            int day = Primes.Today; lock (StaffQ) { if (StaffQ.TryGetValue(team, out var c) && c.Key == day) return c.Value; }
+            float tac = StaffAttr(StaffOf("Coach", team), "Tactic"), ana = StaffAttr(StaffOf("Analyst", team), "Analysis"); float q = 0f;
+            if (!float.IsNaN(tac)) q += 0.5f * Clamp((tac - 8f) / 12f, 0f, 1f); if (!float.IsNaN(ana)) q += 0.5f * Clamp((ana - 12f) / 8f, 0f, 1f);
+            if (mentLogged++ < 4) Plugin.I.Log.LogInfo("growthv2: mentoring staff of " + team + ": coach Tactic " + tac + ", analyst Analysis " + ana + " -> S " + q.ToString("0.00"));
+            lock (StaffQ) StaffQ[team] = new KeyValuePair<int, float>(day, q); return q;
+        }
+        static void Mentor(object p, string id)
+        {
+            try
+            {
+                if (!Th.Has("lead_ment") || Th.G("lead_ment") <= 0f) return; float age = Ctx.Num(p, "Age"); if (float.IsNaN(age) || age > Th.G("lead_age")) return;
+                string team = Convert.ToString(p.GetType().GetProperty("TeamId")?.GetValue(p)); if (string.IsNullOrEmpty(team)) return;
+                float L = Ctx.Attr(p, 8); if (float.IsNaN(L)) return; float cap = 0f;
+                try { var gt = Core.Growth; var plans = AccessTools.Field(gt, "_plans").GetValue(null); var item = plans.GetType().GetMethod("get_Item").Invoke(plans, new object[] { id }); cap = Convert.ToSingle(item.GetType().GetField("LeadCap").GetValue(item)); } catch { }
+                if (cap <= L + 0.05f) return; bool igl = false; try { igl = Convert.ToBoolean(p.GetType().GetProperty("IsIGL").GetValue(p)); } catch { }
+                float gain = Th.G("lead_ment") * TeamQ(team) * Clamp((cap - L) / 4f, 0f, 1f) * (igl ? 1f : 0.5f) * 7f / 365f; if (gain <= 0f) return;
+                var at = p.GetType().GetProperty("Attributes").GetValue(p); var sv = at.GetType().GetMethods().First(m => m.Name == "SetValue" && m.GetParameters().Length == 4); var pt = sv.GetParameters()[0].ParameterType;
+                sv.Invoke(at, new object[] { pt.IsEnum ? Enum.ToObject(pt, 8) : (object)8, Math.Min(cap, L + gain), 1, 1 });
+            }
+            catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: Mentor - " + e.Message); }
+        }
         public static void StepPost(object p, DateTime today)
         {
+            try { if (Plugin.Apply.Value && p != null) { string pid = Convert.ToString(p.GetType().GetProperty("Id")?.GetValue(p)); if (!string.IsNullOrEmpty(pid)) Mentor(p, pid); } } catch { }
             try
             {
                 int mode = Th.Has("ca_guard") ? (int)Th.G("ca_guard") : 0; if (!Plugin.Apply.Value || mode <= 0 || p == null) return;   // 1 = log only, 2 = scale back
@@ -450,7 +491,22 @@ namespace EM26GrowthV2
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: StepPost - " + e.Message); }
         }
-        public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { Gen.Last = today; Gen.Probe(); Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; Ledger.Evaluate(today, Primes.Today); }
+        static readonly Dictionary<string, string> LastTeam = new Dictionary<string, string>();
+        // a prospect who changes organisation gets a fresh arc (a stall in a bad org must be able to end, and a good move must be able to start a rise)
+        static void MoveRedraw(object p)
+        {
+            try
+            {
+                if (!Plugin.Apply.Value || !Th.Has("redraw_move") || Th.G("redraw_move") < 0.5f) return;
+                string id = Convert.ToString(p.GetType().GetProperty("Id")?.GetValue(p)), tm = Convert.ToString(p.GetType().GetProperty("TeamId")?.GetValue(p)) ?? ""; if (string.IsNullOrEmpty(id)) return;
+                float age = Ctx.Num(p, "Age");
+                lock (LastTeam) { if (LastTeam.TryGetValue(id, out var old) && old != tm && !float.IsNaN(age) && age <= Th.G("redraw_age"))
+                    { var paths = AccessTools.Field(Core.Path, "_paths").GetValue(null); lock (paths) { paths.GetType().GetMethod("Remove", new[] { typeof(string) })?.Invoke(paths, new object[] { id }); } }
+                  LastTeam[id] = tm; }
+            }
+            catch { }
+        }
+        public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { MoveRedraw(p); Gen.Last = today; Gen.Probe(); Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; Ledger.Evaluate(today, Primes.Today); }
 
         // Ambition: deterministic from the player id, nudged by Productivity/Loyalty; stored/displayed via AmbitionLabel
         public static float Ambition(string id, float prod, float loy)
@@ -523,12 +579,15 @@ namespace EM26GrowthV2
                 if (Ctx.Counter % 500 == 0) Plugin.I.Log.LogInfo("growthv2: " + Ctx.Counter + " arcs drawn; shapes (mod) " + Fmt(Ctx.ShapeBefore) + " -> v2 " + Fmt(Ctx.ShapeAfter));
                 if (!Plugin.Apply.Value) return;
                 bool primed = Primes.ActiveBonus(id, Primes.Today) > 0f; if (primed) newShape = 1;
+                // stall: a prospect with room to grow, in a poor environment (playing time, coaching, club level), may stall: steady arc, slower growth, until the next redraw (a move)
+                bool stalled = false;
+                if (!primed && Th.Has("stall_max") && age <= Th.G("stall_age") && head >= Th.G("stall_head")) { float dq = q00 - q; float pSt = Th.G("stall_max") * Clamp((dq - Th.G("stall_t")) / 0.25f, 0f, 1f); uint h3 = 2166136261; foreach (char c in id + "|stall|" + Ctx.Counter) { h3 ^= c; h3 *= 16777619; } if (((h3 >> 8) & 0xFFFFFF) / 16777215f < pSt) { stalled = true; newShape = 0; } }
                 // strength mixture: only a share s of arcs (by age band, damped for stars >= 3.3) get the V2 arc; the rest keep the mod's own arc
                 float sBand = Th.Has("s_" + ab) ? Th.G("s_" + ab) : 1f; float eFrom = Th.Has("elite_from") ? Th.G("elite_from") : 3.3f, eTo = Th.Has("elite_to") ? Th.G("elite_to") : 4.5f, eDamp = Th.Has("elite_damp") ? Th.G("elite_damp") : 0.8f; float damp = 1f - eDamp * Clamp((stars - eFrom) / Math.Max(0.05f, eTo - eFrom), 0f, 1f); float sEff = sBand * damp;
                 uint h2 = 2166136261; foreach (char c in id + "|mix|" + Ctx.Counter) { h2 ^= c; h2 *= 16777619; } float u2 = ((h2 >> 8) & 0xFFFFFF) / 16777215f;
                 lock (V2Arcs) { if (!primed && u2 >= sEff) { V2Arcs.Remove(id); return; } V2Arcs.Add(id); }
                 fShape.SetValue(__result, Convert.ChangeType(newShape, fShape.FieldType));
-                SetF(rt, __result, "LogG", f => Math.Min(f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00), (Th.Has("logg_max") ? Th.G("logg_max") : 9f) + (primed && Th.Has("prime_logg_extra") ? Th.G("prime_logg_extra") : 0f)));
+                SetF(rt, __result, "LogG", f => (stalled ? -Th.G("stall_lg") : 0f) + Math.Min(f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00), (Th.Has("logg_max") ? Th.G("logg_max") : 9f) + (primed && Th.Has("prime_logg_extra") ? Th.G("prime_logg_extra") : 0f)));
                 SetF(rt, __result, "A", f => Math.Max(f, Th.G("A_min") + Th.G("A_amb") * (amb - 0.5f)));
                 if (age <= Th.G("young_lim")) SetF(rt, __result, "Sl", f => f * Th.G("sl_young"));
                 if (newShape == 1) SetF(rt, __result, "D", f => f * Th.G("d_mult"));

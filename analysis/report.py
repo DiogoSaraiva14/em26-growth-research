@@ -27,3 +27,9 @@ a=ld(slot,2026); b=ld(slot,last)
 if a is not None and b is not None:
     j=a[['nick','stars','potential','age']].join(b[['stars','potential']],rsuffix='_b',how='inner'); e=j[j.stars_b>=4.5]
     print(f'\nTHIS RUN 2026->{last}: players >=4.5 at end {len(e)}; started <3.8: {(e.stars<3.8).sum()}; biggest risers:',[(r.nick,r.stars,r.stars_b) for r in j.assign(dd=j.stars_b-j.stars).sort_values('dd',ascending=False).head(6).itertuples()])
+for lab,s in (('THIS RUN',slot),):
+    for y in range(2027,last+1):
+        d=ld(s,y)
+        if d is None: continue
+        y2=d[(d.age<=19)&(d.potential>=3.8)]
+        print(f'check {y}: players with potential < stars-0.05: {int((d.potential<d.stars-0.05).sum())}; potential>=4.8: {int((d.potential>=4.8).sum())}; Leader>=18: {int((d.Leader>=18).sum())}; Leader mean of IGLs <=30: {d[(d.igl==1)&(d.age<=30)].Leader.mean():.2f}; aim attrs (Reaction) mean age 29-33: {d[(d.age>=29)&(d.age<33)&(d.stars>3)].Reaction.mean():.1f}')
