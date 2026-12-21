@@ -44,7 +44,7 @@ namespace EM26GrowthV2
         public static void PatchAll(Harmony h, Type growth, Type path)
         {
             int st = Stage.Value; I.Log.LogInfo("growthv2: stage " + st);
-            if (UseArcPatch.Value) { if (st >= 1) Patch(h, growth, "Step", nameof(P.StepPre), null); if (st >= 2) Patch(h, path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) Patch(h, path, "Target", nameof(P.TargetPre), null); }
+            if (UseArcPatch.Value) { if (st >= 1) Patch(h, growth, "Step", nameof(P.StepPre), null); if (st >= 2) Patch(h, path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) { Patch(h, path, "Target", nameof(P.TargetPre), null); Patch(h, growth, "PotOf", null, nameof(P.PotOfPost)); } }
             if (st >= 4) Tx.Apply(h, growth, path);
         }
         static void Patch(Harmony h, Type t, string name, string pre, string post)
@@ -181,6 +181,18 @@ namespace EM26GrowthV2
     public static class P
     {
         public static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+        // hard anchor: a player's potential may drift at most pot_shift_cap rating units (4 per star) above the value drawn for him,
+        // otherwise rating -> bigger club -> higher ceiling -> more rating runs away (a 3-star rifler became a 5-star one in two years)
+        public static void PotOfPost(ref float __result, object pl, string id)
+        {
+            try
+            {
+                if (!Plugin.Apply.Value || !Th.Has("pot_shift_cap") || pl == null) return;
+                float drawn = Convert.ToSingle(pl.GetType().GetField("PotDrawn").GetValue(pl)); if (drawn < 0f) return;
+                float cap = drawn + Th.G("pot_shift_cap"); if (__result > cap) __result = cap;
+            }
+            catch { }
+        }
         public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; }
 
         // Ambition: deterministic from the player id, nudged by Productivity/Loyalty; stored/displayed via AmbitionLabel
@@ -256,7 +268,7 @@ namespace EM26GrowthV2
                 uint h2 = 2166136261; foreach (char c in id + "|mix|" + Ctx.Counter) { h2 ^= c; h2 *= 16777619; } float u2 = ((h2 >> 8) & 0xFFFFFF) / 16777215f;
                 lock (V2Arcs) { if (u2 >= sEff) { V2Arcs.Remove(id); return; } V2Arcs.Add(id); }
                 fShape.SetValue(__result, Convert.ChangeType(newShape, fShape.FieldType));
-                SetF(rt, __result, "LogG", f => f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00));
+                SetF(rt, __result, "LogG", f => Math.Min(f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00), Th.Has("logg_max") ? Th.G("logg_max") : 9f));
                 SetF(rt, __result, "A", f => Math.Max(f, Th.G("A_min") + Th.G("A_amb") * (amb - 0.5f)));
                 if (age <= Th.G("young_lim")) SetF(rt, __result, "Sl", f => f * Th.G("sl_young"));
                 if (newShape == 1) SetF(rt, __result, "D", f => f * Th.G("d_mult"));
