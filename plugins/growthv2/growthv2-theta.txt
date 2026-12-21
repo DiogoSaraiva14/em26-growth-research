@@ -106,3 +106,8 @@ lead_age=30
 
 old_extra_slope=0.4
 staff_late=0.06
+
+# staff pruning (first Jan 1 pass after 300 game days)
+staff_prune=1
+staff_prune_days=730
+staff_prune_max=1000
