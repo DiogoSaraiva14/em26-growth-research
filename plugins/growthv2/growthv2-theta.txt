@@ -28,3 +28,5 @@ age2_start=34.02063
 job_lift=0.24993
 ev_ach=0.37471
 age2_ratio=1.47217
+auto_q0=1.00000
+q_off=0.13000
