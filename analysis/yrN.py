@@ -1,7 +1,7 @@
 import warnings; warnings.filterwarnings('ignore')
 import pandas as pd,numpy as np,sys
 G='D:/Games/Esports Manager 2026/BepInEx/emskin/'
-AB=[0,17,19,21,24,27,50]; slots={'baseline K1ck':24783,'patched (2 runs same theta)':int(sys.argv[1]) if len(sys.argv)>1 else 11279}
+AB=[0,17,19,21,24,27,50]; slots={'baseline K1ck (mod today)':24783,'baseline replicate (unpatched, run 2)':11279,'strong patch (run 1, 1 year)':46208,'mixture patch (new)':int(sys.argv[1]) if len(sys.argv)>1 else 19055}
 def load(slot,y): return pd.read_csv(G+f'attrs-{slot}-{y}-01-01.csv',sep=';').drop_duplicates('id').set_index('id')
 for lab,slot in slots.items():
     print('==',lab,slot)

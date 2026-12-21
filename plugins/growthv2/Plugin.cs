@@ -198,6 +198,7 @@ namespace EM26GrowthV2
             if (loy > 15f) return "Loyal"; return "Balanced";
         }
 
+        public static readonly HashSet<string> V2Arcs = new HashSet<string>();
         static float Exp(double x) { return (float)Math.Exp(x); }
         static float Clamp(float x, float lo, float hi) { return Math.Max(lo, Math.Min(hi, x)); }
         // shared per-player inputs: playing time (maps per year), determination, ambition, coaching, environment
@@ -219,7 +220,7 @@ namespace EM26GrowthV2
             Ctx.Asm = __originalMethod?.DeclaringType?.Assembly;   // arg 9 = the mod's playing-time factor (clock rate = 0.5 * arg9); replace it with the V2 clock rate
             try
             {
-                if (!Plugin.Apply.Value) return; var user = pl;
+                if (!Plugin.Apply.Value) return; bool isV2; lock (V2Arcs) isV2 = V2Arcs.Contains(id); if (!isV2) return; var user = pl;
                 Inputs(user, id, 0f, 0f, today, out float pt, out float det, out float amb, out float co, out float ev, out float mapsYr);
                 float speed = 0.75f + 0.5f * ((1f - Plugin.AmbW.Value) * det + Plugin.AmbW.Value * amb);
                 float rate = (Th.G("te_base") + Th.G("te_slope") * (1f - Exp(-mapsYr / 70f))) * (0.85f + 0.3f * speed) * (1f + Th.G("te_prime") * (age > 19f && age <= 25f ? 1f : 0f));
@@ -250,6 +251,10 @@ namespace EM26GrowthV2
                 Ctx.Counter++; Ctx.ShapeBefore[old] = (Ctx.ShapeBefore.TryGetValue(old, out var a) ? a : 0) + 1; Ctx.ShapeAfter[newShape] = (Ctx.ShapeAfter.TryGetValue(newShape, out var b) ? b : 0) + 1;
                 if (Ctx.Counter % 500 == 0) Plugin.I.Log.LogInfo("growthv2: " + Ctx.Counter + " arcs drawn; shapes (mod) " + Fmt(Ctx.ShapeBefore) + " -> v2 " + Fmt(Ctx.ShapeAfter));
                 if (!Plugin.Apply.Value) return;
+                // strength mixture: only a share s of arcs (by age band, damped for stars >= 3.3) get the V2 arc; the rest keep the mod's own arc
+                float sBand = Th.Has("s_" + ab) ? Th.G("s_" + ab) : 1f; float eFrom = Th.Has("elite_from") ? Th.G("elite_from") : 3.3f, eTo = Th.Has("elite_to") ? Th.G("elite_to") : 4.5f, eDamp = Th.Has("elite_damp") ? Th.G("elite_damp") : 0.8f; float damp = 1f - eDamp * Clamp((stars - eFrom) / Math.Max(0.05f, eTo - eFrom), 0f, 1f); float sEff = sBand * damp;
+                uint h2 = 2166136261; foreach (char c in id + "|mix|" + Ctx.Counter) { h2 ^= c; h2 *= 16777619; } float u2 = ((h2 >> 8) & 0xFFFFFF) / 16777215f;
+                lock (V2Arcs) { if (u2 >= sEff) { V2Arcs.Remove(id); return; } V2Arcs.Add(id); }
                 fShape.SetValue(__result, Convert.ChangeType(newShape, fShape.FieldType));
                 SetF(rt, __result, "LogG", f => f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00));
                 SetF(rt, __result, "A", f => Math.Max(f, Th.G("A_min") + Th.G("A_amb") * (amb - 0.5f)));

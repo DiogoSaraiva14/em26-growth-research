@@ -165,7 +165,7 @@ Enough data for the live patch step (shadow first, then apply on a scratch caree
 * **Competition results as environment signal.** `export/team_tournament_results.csv` (22,262 team-tournament rows from `t[16]` final standings): achievement = prestige (tournament weight/4.3) x placement factor (1st 1.0, 2nd 0.8, top4 0.6, top8 0.4, top16 0.25, else 0.1), summed per team over the growth window. Club achievement adds explanatory power to youth growth about as much as opponent strength (R2 0.173 -> 0.227 alone, 0.251 for opponent strength, 0.259 both; tier-0/1 results alone t=34), with much better spread than club rank (mean 0.65, sd 1.29). Sim environment = 0.625 x opponent-relative + 0.375 x results (`ev_ach`); environment effect rose from +0.023 to +0.045 stars/yr. **Live gap:** the plugin still uses the club-rank proxy until a results ledger reads `DataTournament.FinalList` on `Finish()` (v0.4).
 * **Deep patches** (`Tx` in `Plugin.cs`, Harmony transpilers; each constant becomes `Tx.Get(key, original)`, inert until the key is in `growthv2-theta.txt`): `GrowthPath.Own` ageing rate 0.0204, second ageing start 31, ratio 0.5, job lift 0.25, slide cap 2; `GrowthPath.Target` coach effect on tau 0.1 and gain 0.12; `Growth.Step` coach-signal centre 1.05 and width 0.1, decline pace (31, 1.3, 0.8), attribute-level decline (age 31, 0.0479, 0.00575 per week); `Growth.Productivity` replaced by a near-deterministic multiplier. Static check (`analysis/txcheck.py`) confirms every pattern matches exactly the intended IL sites: Own 5, Target 2, Step 15 (11 distinct keys). Runtime check with the real DLL was not possible outside the game (the game's Harmony build crashes under a desktop .NET runtime), so the first runtime test is the shadow run.
 * **Retune with free ageing constants (v5):** same band results as v4 (21-24 -0.016, 24-27 -0.054); the binding constraint is the fader slide, not the ageing constant. Final parameters in `export/theta_v5.json`.
-* **Portfolio repo:** `C:\Users\USER\em26-portfolio` (local only, one commit, no game data or binaries).
+* **Portfolio repo:** `C:\Users\diogo\em26-portfolio` (local only, one commit, no game data or binaries).
 
 ## 11. Robustness batch (offline, while idle)
 Full text in `design/robustness_report.txt`.
@@ -179,3 +179,17 @@ Full text in `design/robustness_report.txt`.
 ## 12. Live finding: the mod reloads its core on every game exit (2026-12-21)
 The iamgri mod loads `EMSkinCore.dll` with `Assembly.Load(bytes)` and, when a game is left, loads a fresh copy ("core loaded (generation 2)") so the next save starts clean. Plugin v0.3 patched only generation 1 and a native crash (0xc0000005 in coreclr) followed when a new career was started after loading and leaving the K1ck save. Cause not proven (the old patches, memory at 6 GB game heap, or the reload itself), but plugin v0.4 now attaches to every EMSkinCore generation (AssemblyLoad event, UnpatchSelf, re-patch from the new assembly's own types). Safe test order: fresh boot -> new career directly (generation 1), no saves loaded first.
 QoL Suite 2.1.0 crashes new-career creation (JIT access violation); parked. Found 2026-12-21 by bisect: iamgri alone OK, +Branding OK, +Framework OK, +QoL crash.
+
+## 13. Live results, 2026-12-21 (same start world, 4 careers)
+Mean change in stars per year by age band (<=17 / 17-19 / 19-21 / 21-24 / 24-27 / 27+) and world level.
+| Career | year | bands | top50 | >=4.5 | >=4 |
+|---|---|---|---|---|---|
+| baseline K1ck (mod today) | 1 | .415 .115 -.019 -.089 -.122 -.211 | 4.30 | 11 | 44 |
+| baseline K1ck | 2 | .128 .070 .013 -.086 -.129 -.221 | 4.32 | 15 | 40 |
+| baseline replicate (unpatched; plugin missed the reloaded core) | 1 | .317 .094 -.004 -.117 -.178 -.157 | 4.26 | 9 | 46 |
+| baseline replicate | 2 | .093 .092 .056 -.091 -.138 -.169 | 4.31 | 13 | 49 |
+| strong patch (every arc patched) | 1 | .710 .412 .287 .110 .016 -.208 | 4.84 | 64 | 157 |
+| mixture patch (s 10/10/15/50/60/0%, elite damp to 20% at 4.5) | 1 | .334 .125 .006 -.032 -.069 -.252 | 4.37 | 11 | 65 |
+| mixture patch | 2 | .123 .080 .043 -.026 -.007 -.240 | 4.64 | 34 | 106 |
+* The mixture patch does what it was designed for at 21-27 (+0.06 / +0.12 vs baseline in year 2) and leaves the young alone, but the 27+ band is worse (-0.24 vs -0.17..-0.22: the plugin's ageing constants) and the elite still inflates in year 2 (top50 +0.33, >=4.5 stars 34 vs 13).
+* Retune applied to theta (no rebuild needed for the shares): mod ageing constants kept; s_3 0.55, s_4 0.60; plugin v0.5 adds elite damping keys (`elite_from` 3.0, `elite_to` 4.2, `elite_damp` 1.0: no V2 arcs above 4.2 stars) - built, to be installed when the game is closed. Next test: one more 2-year run, then 5 years.

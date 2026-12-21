@@ -49,6 +49,15 @@ Driver ordering after tuning (low vs high input, stars/yr): playing time **+0.13
 ## Live testing
 The patch was installed on a fresh career (day one, so every arc is drawn by the patched rules). First 500 arcs, shapes the mod would draw vs what the plugin draws: steady 158 -> 151, riser 78 -> 171, fader 256 -> 166, late 8 -> 12, matching the offline model. A 2-year unattended run (snapshot every 28 game days) is the acceptance test; results go in `docs/`. A crash that looked like the plugin's fault turned out to be a third-party mod: see `docs/crash-investigation.md`.
 
+### Live A/B results (same start world, stars per year by age band, <=17 / 17-19 / 19-21 / 21-24 / 24-27 / 27+)
+| Career | Year | Bands | Top-50 stars |
+|---|---|---|---|
+| Unpatched | 1 / 2 | .42 .12 -.02 -.09 -.12 -.21 / .13 .07 .01 -.09 -.13 -.22 | 4.30 / 4.32 |
+| Every arc patched | 1 | .71 .41 .29 .11 .02 -.21 | 4.84 (inflated) |
+| Mixture patch (shares by age) | 1 / 2 | .33 .13 .01 -.03 -.07 -.25 / .12 .08 .04 -.03 -.01 -.24 | 4.37 / 4.64 |
+
+The first live run showed the simulator badly underestimated the patch (arc draws at career start are simultaneous, and the sim's gain settings were pushed to its limits by a potential cap). A per-age mixture (patch only a share of new arcs) fixed the young ages and improved 21-27; elite inflation and the 27+ band are being tuned.
+
 ## Requirements
 Python 3.11+ with `numpy pandas dnfile dncil minidump` (`pip install -r requirements.txt`); .NET 8 SDK to build the plugin; BepInEx 6 (IL2CPP) in the game folder.
 
