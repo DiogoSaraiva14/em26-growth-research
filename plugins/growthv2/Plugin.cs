@@ -160,6 +160,7 @@ namespace EM26GrowthV2
             if (IsF(l[i], 31f) && i + 1 < l.Count && l[i + 1].opcode == System.Reflection.Emit.OpCodes.Blt_Un_S) return "attr_dec_age";
             if (IsF(l[i], 0.04794521f)) return "attr_dec_rate";
             if (IsF(l[i], 0.005753425f)) return "attr_dec_floor";
+            if (IsF(l[i], 0.6f) && i > 1 && Op(l, i - 1, System.Reflection.Emit.OpCodes.Sub) && IsF(l[i - 2], 31f)) return "old_extra_slope";   // extra yearly loss from age 31: min(2, (age-31) x 0.6)
             return null;
         });
         public static bool ProductivityPre(ref float __result, object pl, float pro, DateTime today)
@@ -380,7 +381,8 @@ namespace EM26GrowthV2
                 float ap = (Ctx.Attr(__0, 7) + Ctx.Attr(__0, 8) + Ctx.Attr(__0, 9)) / 3f; string id = Convert.ToString(__0.GetType().GetProperty("Id")?.GetValue(__0));
                 uint h = 2166136261; foreach (char c in id + "|staff") { h ^= c; h *= 16777619; } float u = ((h >> 8) & 0xFFFF) / 65535f;
                 float pr = Clamp01((ap - Th.G("staff_ap_lo")) / Math.Max(0.5f, Th.G("staff_ap_hi") - Th.G("staff_ap_lo")));
-                if (convCount >= (int)Th.G("staff_conv_max") || u >= pr) { __result = RetirementStaffOutcome.None; return; }
+                uint h2 = 2166136261; foreach (char c in id + "|late") { h2 ^= c; h2 *= 16777619; } bool late = ((h2 >> 8) & 0xFFFF) / 65535f < (Th.Has("staff_late") ? Th.G("staff_late") : 0f);   // an unremarkable player who turns out a top coach (the Siddee case)
+                if (!late && (convCount >= (int)Th.G("staff_conv_max") || u >= pr)) { __result = RetirementStaffOutcome.None; return; }
                 convCount++; Save();
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: StaffPost - " + e.Message); }
@@ -424,7 +426,8 @@ namespace EM26GrowthV2
                 // PA tail: only the apex players (growthv2-apex.txt) may have a potential near 5 stars; everybody else is compressed above pa_comp_from and capped at pa_ceiling,
                 // never below his current rating (so veterans are not touched). Variable PA (the mod draws +-0.5 stars for kids) stays, the jackpot tail goes.
                 if (Apex.TryPa(id, out float fixedPa)) { float c0 = 0f; try { var u0 = Ctx.User; if (u0 != null && Convert.ToString(u0.GetType().GetProperty("Id")?.GetValue(u0)) == id) c0 = Ctx.Num(u0, "Rating"); if (float.IsNaN(c0)) c0 = 0f; } catch { } __result = Math.Max(fixedPa * 4f, c0); return; }
-                if (Th.Has("pa_ceiling") && !Apex.Has(id)) { float cr = 0f; try { var u = Ctx.User; if (u != null && Convert.ToString(u.GetType().GetProperty("Id")?.GetValue(u)) == id) cr = Ctx.Num(u, "Rating"); if (float.IsNaN(cr)) cr = 0f; } catch { }
+                if (Th.Has("pa_ceiling") && !Apex.Has(id)) { float cr = 0f; try { var u = Ctx.User; if (u != null && Convert.ToString(u.GetType().GetProperty("Id")?.GetValue(u)) == id) cr = Ctx.Num(u, "Rating"); else cr = float.NaN; } catch { cr = float.NaN; }
+                    if (float.IsNaN(cr)) return;   // unknown player: leave the mod's value alone rather than risk dropping a veteran below his rating
                     float f = Th.G("pa_comp_from") * 4f, r = __result; if (r > f) r = f + (r - f) * Th.G("pa_comp_slope"); r = Math.Min(r, Th.G("pa_ceiling") * 4f); __result = Math.Max(r, Math.Min(cr, __result)); }
                 float pb = Primes.ActiveBonus(id, Primes.Today); if (pb > 0f) __result = Math.Min(20f, Math.Max(__result, drawn + pb * 4f));
             }

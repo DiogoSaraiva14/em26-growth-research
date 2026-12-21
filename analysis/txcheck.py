@@ -19,6 +19,7 @@ def step(l,i):
     if isf(l[i],31) and i+1<len(l) and l[i+1].opcode.name=='blt.un.s': return 'attr_dec_age'
     if isf(l[i],0.04794521): return 'attr_dec_rate'
     if isf(l[i],0.005753425): return 'attr_dec_floor'
+    if isf(l[i],0.6) and i>1 and op(l,i-1,'sub') and isf(l[i-2],31): return 'old_extra_slope'
 import collections
 for cls,name,f in(('GrowthPath','Own',own),('GrowthPath','Target',target),('Growth','Step',step)):
     l=ins(cls,name); c=collections.Counter(f(l,i) for i in range(len(l)) if l[i].opcode.name=='ldc.r4' and f(l,i))

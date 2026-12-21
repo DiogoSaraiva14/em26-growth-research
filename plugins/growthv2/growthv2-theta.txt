@@ -30,8 +30,8 @@ s_0=0.10
 s_1=0.10
 s_2=0.15
 # live-calibrated 2026-12-21: mod ageing constants kept (27+ decline got worse with age_rate/age2_start), elite damping on
-s_3=0.55
-s_4=0.60
+s_3=0.45
+s_4=0.35
 s_5=0.00
 elite_from=3.0
 elite_to=4.2
@@ -56,11 +56,11 @@ prime_speed=0.5
 pot_shift_cap=1.0
 
 # newgen seasons + staff intake (off until set to 1)
-gen_on=0
+gen_on=1
 gen_seasons=4
 gen_per_year=550
 gen_max_day=400
-staff_gate=0
+staff_gate=1
 staff_ap_lo=7
 staff_ap_hi=14
 staff_conv_max=250
@@ -103,3 +103,6 @@ redraw_age=24
 # Leader mentoring by the best coach (Tactic) and analyst (Analysis) of the team: up to lead_ment points a year at S=1 (IGL full, others half), age <= lead_age
 lead_ment=2.5
 lead_age=30
+
+old_extra_slope=0.4
+staff_late=0.06
