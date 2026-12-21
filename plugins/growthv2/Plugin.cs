@@ -320,7 +320,15 @@ namespace EM26GrowthV2
                 var rr = AccessTools.TypeByName("RetirementRoll"); if (rr == null) { Plugin.I.Log.LogWarning("growthv2: RetirementRoll not found - gen hooks off"); return; }
                 bool b1 = false, b2 = false;
                 var m = AccessTools.Method(rr, "TakeBirthsOwed"); if (m != null) try { h.Patch(m, null, new HarmonyMethod(typeof(Gen).GetMethod(nameof(BirthsPost))) { priority = Priority.Last }); b1 = true; } catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: births hook failed - " + e.GetType().Name + ": " + e.Message); }
-                var m2 = AccessTools.Method(rr, "RollStaffOutcome"); if (m2 != null) try { h.Patch(m2, null, new HarmonyMethod(typeof(Gen).GetMethod(nameof(StaffPost))) { priority = Priority.Last }); b2 = true; } catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: staff-outcome hook failed - " + e.GetType().Name + ": " + e.Message); }
+                // RollStaffOutcome (enum result) cannot be patched by the IL2CPP patcher; SpawnStaffFromPlan(DataPlayer) is void: a prefix that skips the spawn does the same job
+                var m3 = AccessTools.Method(rr, "SpawnStaffFromPlan");
+                if (m3 != null) try { h.Patch(m3, new HarmonyMethod(typeof(Gen).GetMethod(nameof(SpawnPre))) { priority = Priority.First }); b2 = true; Plugin.I.Log.LogInfo("growthv2: staff gate via SpawnStaffFromPlan prefix"); } catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: SpawnStaffFromPlan hook failed - " + e.GetType().Name + ": " + e.Message); }
+                var m2 = b2 ? null : AccessTools.Method(rr, "RollStaffOutcome");
+                if (m2 != null) foreach (var variant in new[] { nameof(StaffPost), nameof(StaffPostInt), nameof(StaffPostPre) })
+                {   // the enum result is awkward for the IL2CPP patcher: typed postfix, then int postfix, then a prefix that skips the original
+                    try { var hm = new HarmonyMethod(typeof(Gen).GetMethod(variant)) { priority = Priority.Last }; if (variant == nameof(StaffPostPre)) h.Patch(m2, hm); else h.Patch(m2, null, hm); b2 = true; Plugin.I.Log.LogInfo("growthv2: staff-outcome hook via " + variant); break; }
+                    catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: staff-outcome hook (" + variant + ") failed - " + e.GetType().Name + ": " + e.Message); }
+                }
                 Plugin.I.Log.LogInfo("growthv2: gen hooks (births " + b1 + ", staff outcome " + b2 + ")");
             }
             catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: gen hooks failed - " + e.Message); }
@@ -400,20 +408,36 @@ namespace EM26GrowthV2
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: BirthsPost - " + e.Message); }
         }
         // retired players only become staff if they have the aptitude (Tactic, Leader, Teamwork) and the yearly quota is not used up
-        public static void StaffPost(object __0, ref RetirementStaffOutcome __result)
+        // decision: may this retiring player become staff? true = leave the game's outcome, false = force "None"
+        static bool StaffAllowed(object pl)
         {
-            try
-            {
-                if (!Sw("staff_gate") || Last == default || (__result != RetirementStaffOutcome.Coach && __result != RetirementStaffOutcome.Analyst)) return; LoadSlot();
-                if (convYear != Last.Year) { convYear = Last.Year; convCount = 0; }
-                float ap = (Ctx.Attr(__0, 7) + Ctx.Attr(__0, 8) + Ctx.Attr(__0, 9)) / 3f; string id = Convert.ToString(__0.GetType().GetProperty("Id")?.GetValue(__0));
-                uint h = 2166136261; foreach (char c in id + "|staff") { h ^= c; h *= 16777619; } float u = ((h >> 8) & 0xFFFF) / 65535f;
-                float pr = Clamp01((ap - Th.G("staff_ap_lo")) / Math.Max(0.5f, Th.G("staff_ap_hi") - Th.G("staff_ap_lo")));
-                uint h2 = 2166136261; foreach (char c in id + "|late") { h2 ^= c; h2 *= 16777619; } bool late = ((h2 >> 8) & 0xFFFF) / 65535f < (Th.Has("staff_late") ? Th.G("staff_late") : 0f);   // an unremarkable player who turns out a top coach (the Siddee case)
-                if (!late && (convCount >= (int)Th.G("staff_conv_max") || u >= pr)) { __result = RetirementStaffOutcome.None; return; }
-                convCount++; Save();
-            }
+            if (!Sw("staff_gate") || Last == default) return true; LoadSlot();
+            if (convYear != Last.Year) { convYear = Last.Year; convCount = 0; }
+            float ap = (Ctx.Attr(pl, 7) + Ctx.Attr(pl, 8) + Ctx.Attr(pl, 9)) / 3f; string id = Convert.ToString(pl.GetType().GetProperty("Id")?.GetValue(pl));
+            uint h = 2166136261; foreach (char c in id + "|staff") { h ^= c; h *= 16777619; } float u = ((h >> 8) & 0xFFFF) / 65535f;
+            float pr = Clamp01((ap - Th.G("staff_ap_lo")) / Math.Max(0.5f, Th.G("staff_ap_hi") - Th.G("staff_ap_lo")));
+            uint h2 = 2166136261; foreach (char c in id + "|late") { h2 ^= c; h2 *= 16777619; } bool late = ((h2 >> 8) & 0xFFFF) / 65535f < (Th.Has("staff_late") ? Th.G("staff_late") : 0f);   // an unremarkable player who turns out a top coach (the Siddee case)
+            if (!late && (convCount >= (int)Th.G("staff_conv_max") || u >= pr)) return false;
+            convCount++; Save(); return true;
+        }
+        static int gateLog; public static bool SpawnPre(object __0)
+        {   // false = the game does not create the staff member
+            try { if (!StaffAllowed(__0)) { if (gateLog++ < 10) Plugin.I.Log.LogInfo("growthv2: staff gate - retiree not converted (" + convCount + " converted so far this year)"); return false; } } catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: SpawnPre - " + e.Message); }
+            return true;
+        }
+        public static void StaffPost(DataPlayer __0, ref RetirementStaffOutcome __result)
+        {
+            try { if (__result != RetirementStaffOutcome.Coach && __result != RetirementStaffOutcome.Analyst) return; if (!StaffAllowed(__0)) __result = RetirementStaffOutcome.None; }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: StaffPost - " + e.Message); }
+        }
+        public static void StaffPostInt(object __0, ref int __result)
+        {
+            try { string nm = ((RetirementStaffOutcome)__result).ToString(); if (nm != "Coach" && nm != "Analyst") return; if (!StaffAllowed(__0)) __result = (int)RetirementStaffOutcome.None; }
+            catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: StaffPostInt - " + e.Message); }
+        }
+        public static bool StaffPostPre(object __0, ref RetirementStaffOutcome __result)
+        {   // prefix variant: decides before the game rolls; a refusal returns None and skips the roll
+            try { if (!Sw("staff_gate")) return true; if (!StaffAllowed(__0)) { __result = RetirementStaffOutcome.None; return false; } } catch { } return true;
         }
         static float Clamp01(float x) { return Math.Max(0f, Math.Min(1f, x)); }
     }
