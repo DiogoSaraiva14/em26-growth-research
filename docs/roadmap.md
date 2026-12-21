@@ -1,0 +1,161 @@
+# EM26 growth + staff + ambition roadmap (v1)
+
+Status legend: VERIFIED = read in the mod's decompiled IL or measured on data. INFERRED = reasoned, needs a test.
+
+## 1. How the iamgri mod's growth works (read from `emskin/EMSkinCore.dll`)
+
+* **It replaces the game's growth and decay.** `Growth.Patch` detours `TrainingEventEngine.ComputeDailyTrainingDelta` and `AttributeEngine.GetWeeklyDecaySets` (log line: "FM-style growth on (the game's own growth and decay off)"). VERIFIED.
+* **Weekly step.** `Growth.Tick` -> `Growth.Step` per player once a week. Per-slot state lives in `emskin/growth-<slot>.txt`, `growth-path-<slot>.tsv`, `growth-maps-<slot>.tsv`, `growth-leadcap-*.tsv`; yearly attribute CSVs `attrs-<slot>-<date>.csv` include `stars, potential, play, grow, held`. VERIFIED.
+* **Per-player Plan** (`PlanOfLocked`): `Pot` (from `RoleStars.RawPotential`, or a curated nick table for real players), `Peak` age = 22 +- 4 draw, `Onset` of decline = 26.5 +- 3 draw, `LeadCap` (leader ceiling, from a leadership-ceiling table). `PeakOf` floors the peak at 19.5 and lowers it for high-potential players. VERIFIED.
+* **Inputs already in the formula:**
+  * Playing time: `Play = 0.25 + 0.75 * min(1, Maps90/25)` with a team; 0.10 (age<20) or 0.25 without one. `Maps90` is fed by a hook on `FormEngine.UpdateFormAfterMap`. VERIFIED.
+  * Determination-like: `Growth.Productivity(prod, seed)` returns a *random* multiplier, mean `0.75 + 0.025*Prod`, sd `0.55 - 0.03*Prod` (clamped 0.05-0.45), floor 0.1. VERIFIED. (Matches our data: no positive effect, since the noise dominates.)
+  * Coaching: `Coach` = ratio of the game's own recorded training deltas (default 1.0; 0.85 if on a team and none recorded). It is not a function of staff attributes. VERIFIED from code; effect measured as ~0 on data.
+  * Environment: `MoveCeiling` shifts the player's effective ceiling using `TeamLevel` (club rank from the VRS log), `TeamFive`, and per-player `Work`/`Trend`/`Shift` state. It keys on club rank, not opponent strength. VERIFIED structure; formula details not yet read.
+  * Decline: starts at `Onset`; there are weekly decline constants (~0.048 and ~0.0058 per week), role "rust floors" (e.g. a rifler's AWP), and `Immunity` as fitness. VERIFIED constants, semantics INFERRED.
+* **Newgens are separate**: `Regens` (Draw, Lambda, Nations, YoungShare, RollStars, Birth, UniqueNick). VERIFIED.
+* **Open contradiction:** the plan says peak ~22, onset ~26.5, but the data show Skill peaking at ~19-20 and falling from 21. Cause not yet identified (candidates: `PeakOf` floor and star shift, `Anchor`/`PotOf` pulling toward potential, rust floors, `MoveCeiling`). This is Phase 0.
+
+## 2. Design (agreed direction)
+
+Playing time > coaching > determination, with competition level as a gate and ambition + determination controlling speed only (never the ceiling).
+
+```
+dAttr/week = AgeCurve x Headroom(Pot, current) x Q x S  -  Decline x (1 - Mitigation)
+Q = 0.45*PT + 0.30*CO + 0.25*EV
+S = 0.75 + 0.5*(0.6*Det + 0.4*Amb)
+```
+PT = playing time (saturating, ~120 maps/yr = 0.8). CO = staff quality vs the player's own level. EV = opponent strength relative to the player's own skill (data: +0.43 Skill/yr per opponent point) blended 70/30 with tournament reputation. Det = Productivity. Amb = new attribute.
+
+## 3. Phases
+
+### Phase 0 - Diagnose why decline starts at 21 (no game changes)
+1. Decode `attrs-<slot>-*.csv` (potential, play, grow, held) against our snapshots to see whether players stall at `potential` or at plan Peak/Onset.
+2. Read `PeakOf`, `PotOf`, `Anchor`, `MoveCeiling`, `Step` decline branches into a readable pseudo-code (IL dumps are in `analysis/il_dump/`).
+3. Re-implement `Step` offline for 200 players and compare to observed weekly changes.
+Done when: we can predict a player's yearly change within ~0.3 Skill.
+
+### Phase 1 - Offline model and calibration
+Fit PT/EV/CO shapes on `export/player_year_growth2.csv`; simulate the real population 10 years. Acceptance: top-50 average Skill 17.0-17.3 +-0.5; peak age 24-26; well-staffed, playing academy youths grow measurably faster than neutral; IGL supply 3-8 exceptional.
+
+### Phase 2 - `EM26.GrowthV2` plugin (own BepInEx plugin, loads after EMSkin)
+Preferred: Harmony patches on the mod's managed `Growth` methods (managed code, so normal Harmony works):
+* 2a `Growth.Productivity` -> Determination x Ambition speed term (deterministic plus small noise).
+* 2b `Growth.MoveCeiling` / `Growth.TeamLevel` -> environment = rolling average opponent strength relative to own skill + tournament reputation (the `f5` weight; tier table from `tournaments.csv`).
+* 2c Coaching term from staff attributes (see Phase 4).
+* 2d `Growth.PeakOf` and Plan `Peak`/`Onset` -> new age curve; mental attributes decline later; Leader never before 36.
+Fallback: switch the mod's growth off (`Growth.On`) and run our own weekly step. Pin to the mod version (`emskin/version.txt`) and refuse to patch if it changes.
+
+### Phase 3 - Ambition attribute
+* Storage: plugin-owned file per slot keyed by player id (same pattern the mod uses); no save-format change.
+* Generation: newgens draw 1-20, weakly correlated with Productivity and Loyalty; existing players back-filled from their Productivity/Loyalty/Stress with noise; matures with age like the other hidden stats.
+* Effect: speed term S (Phase 2a) and contract/transfer behaviour for AI clubs (optional later).
+* Display: personality label combining Ambition, Productivity, Loyalty, Stress, Leader (FM-style: "Driven", "Complacent", "Natural leader", "Trained leader") so the number stays hidden; also solves the earlier natural-vs-developed leader tag.
+Risk: the profile UI belongs to the mod (`TrainingTab`/profile pages), so label placement needs a look at its UI code.
+
+### Phase 4 - Staff changes
+| # | Change | Where |
+|---|---|---|
+| 4.1 | Retired players become coaches, analysts or scouts with their real names, nationality and mapped attributes (Tactic -> coach Tactic, Leader -> Leadership, Creativity/Tactic -> analyst Insight); add the missing Scout outcome | `RetirementRoll` / `RetirementStaffOutcome` (enum has Undecided/None/Coach/Analyst only) |
+| 4.2 | Staff nationality follows the club's national scene and stops drawing from tiny nations (12-16% of staff today) | staff generator (find via `Staff` hooks / `staffcensus`) |
+| 4.3 | Staff quality drives growth: coach Skill/Tactic for skill attributes, physio/fitness for decline mitigation, psychologist for hidden stats and Ambition; effect applies only when the staff rating exceeds the player's own attribute; academy budget/facilities scale it | Phase 2c |
+| 4.4 | Restore the full psychological training pool (game has 6 attributes; the mod's Training page shows only Teamwork) | mod's `TrainingTab` |
+| 4.5 | Leadership mentoring: coach Tactic + analyst Insight raise the player's `LeadCap`; Leader may grow past 28; IGLs retire ~4 years later; retired IGLs coach; hard cap keeps ~4 exceptional IGLs | Plan `LeadCap` + leader branch of `Step`; offline sim already done |
+| 4.6 | Staff UI shows what each staff member actually contributes | UI, last |
+
+### Phase 5 - Newgens (`Regens`)
+Dynamic nation weights from results; abstract tier-5 ladder with seasonal cohorts (FACEIT/ESEA-style), orgless prospects; hidden 1-200 ability with relative stars; fix over-represented nations (Denmark 9% of newgens).
+
+### Phase 6 - Shop, basecamp, AI infrastructure
+Unresolved: whether bonuses apply instantly, whether AI buys items. Needs the shop catalog (0 items from the dump) and an in-game test.
+
+### Phase 7 - Validation
+Overnight 10-year runner on a fresh career with the new plugin; same metrics as the baseline below; compare with `analysis/an.py`, `full1-3.py`, `pt.py`.
+
+## 4. Baseline to beat (current game, 3 years)
+Skill change/yr by age 15-17 +1.25, 17-19 +0.78, 19-21 +0.22, 21-24 +0.06, 24-27 -0.21, 27-30 -0.42, 30-34 -0.95. Playing time +0.24 per 100 maps; opponent-relative strength +0.43 per point; staff, tier, club level, Productivity ~0. Top-50 Skill 17.0-17.3, age ~23.5. Leaders 15+: 24 -> 35 active. Newgens ~420/yr, age 17.6.
+
+## 5. Risks
+* The mod is closed source and may update; patches must be version-pinned. Modifying it at runtime is for personal use; the author's licence is unknown.
+* Attribute totals can inflate or deflate if the calibration is off; Phase 1 gate prevents this.
+* AI clubs and the user's players must use the same rules; no per-user special cases.
+* Scratch career only for tests; back up saves before enabling the plugin.
+
+## 6. Decisions needed
+1. Ambition as a new hidden attribute with personality labels (recommended) vs derived from existing stats.
+2. Patch the mod's methods (recommended) vs switch its growth off and run our own step.
+3. Whether Phase 0 should use the game running (Driver `growthpath`/`growthshadow`) or stay offline on the CSVs.
+
+## 7. Phase 0 results (offline, 2026-12-21)
+
+Backup: `em26-research/backup-2026-12-21/` (mod DLLs, config, growth tables, 3 slot saves, MD5 manifest).
+
+Decisions taken: Ambition = new hidden stat with personality labels; patch the mod's methods; offline first, game tests after.
+
+* **The mod has a second growth layer: `GrowthPath`.** Each player draws career "chapters" with a shape (steady / riser / fader / late bloomer) plus parameters (start rating L0, log-gain, tau, slide, sag, role, coach signal Q, etc.), stored in `emskin/growth-path-<slot>.tsv` (7,906 rows in the K1ck career). VERIFIED.
+* **Shapes (shape code 2 = fader, assumed from Report order):** 51% of all paths are faders; by age at chapter start: <=17 8%, 17-19 14%, 19-21 20%, 21-24 36%, 24-27 58%, 27+ 83%. Riser share falls from 28-29% (<19) to 15% (21-24) and 0% (27+). So after ~19 most players are on a falling arc by construction.
+* **Shape does not depend on playing time:** faders 39-46% at every playing level. The arc is a drawn lottery, not earned.
+* **Potential is not an attractor after ~19:** players 1-2 stars below their potential still lose ~0.07 stars per year (age 19-25), same as players at potential. Potential itself barely moves (+0.02/yr).
+* **Coach signal exists but is saturated:** Q = clamp((coach ratio - 1.05)/0.10, -1, 1). 64% of players sit at the floor (-1), only 9% above 0, yet Q correlates 0.55 with the club's best coach Skill/Tactic. So staff quality is measured, but the scale is mis-centred and the downstream weight is small (measured growth vs staff correlation ~0).
+* **`play` (1-5) and `grow` (1-5) in the yearly CSVs** are the mod's own categories; `grow` = -1 (2,068 players) means no growth path/none.
+
+Implications for the plan:
+1. Phase 2 must replace the *shape/arc draw* (GrowthPath.Draw/Target), not just Productivity: arcs should be conditioned on playing time, environment, coaching and Det/Amb, and should end at potential for risers.
+2. Re-centre Q (reference 1.05 -> the observed median) so staff quality spans -1..1.
+3. Still to read: `Step` weights (how Q, Play, Prod enter), `GrowthPath.Target` (tau/gain mechanics) and `Draw` (shape probabilities). Then verify with the Driver commands `growthpath` and `growthshadow` in the running game.
+
+## 8. Mod model fully read + patches prepared (2026-12-21)
+
+### The mod's arc model (decompiled: `analysis/il_dump/*.dec.txt`, tool `analysis/dec.py`)
+* `GrowthPath.Draw(id, chapter, age, L0=4*stars, ..., Q, T0, ...)` draws an Arc: shape by a fitted multinomial logit (steady/riser/fader/late), then `LogG, Tau, D(duration), Sl(slide), TF, A(ageing start), Room(=max(.05,5.2-stars)), Bs(bump volatility)`.
+* `GrowthPath.Target` advances the arc each step: effective clock `Te += dt * 0.5 * Play` (Play = 0.25+0.75*min(1,Maps90/25)); gain `G = exp(LogG + 0.12*Q)`, `tau = Tau/(1+0.1*Q)`; random walk `Bs*sqrt(dt)*N(0,1)`; "Job" = star level of the club's rank (`JobTo`: top20 3.8, top50 3.1, top100 2.8, else 2.3) lifts faders.
+* `GrowthPath.Own`: riser/late: `G*(1-exp(-Te/tau))`; fader: `-Sl*min(t,TF) + min(max(0,Job),0.25t)`; all shapes: ageing `-0.0204*(clip(age-A,0,t)+0.5*clip(age-31,0,t))` (tiny; the decline comes from fader slides).
+* Consequences: coaching can only move gain by +-12% and clock by +-10% by design; playing time only speeds the clock of risers; the shape (the big lever) is drawn once from age and stars only.
+* Replica check (`analysis/arcsim.py`): own()+Walk-Sag reproduces actual stars change with r=0.56 (means: -0.086 vs -0.099).
+
+### Patches prepared (not installed): `plugin-growthv2/` (built: `bin/EM26.GrowthV2.dll`)
+| Patch | Target | What it does |
+|---|---|---|
+| P1 | `Growth.Step` prefix | captures the player and date so Draw knows who it is for |
+| P2 | `GrowthPath.Draw` postfix | recomputes shape probabilities from the mod's own baseline table x Q=0.45*PT+0.30*CO+0.25*EV; applies speed (Det/Amb) to LogG; raises ageing start A to >=27; softer slides for age<=24; re-centres Q |
+| P3 | Ambition | `Ambition(id,Prod,Loyalty)` deterministic hidden stat 0..1 + `AmbitionLabel` personality labels (Natural leader, Driven, Hungry, Complacent, Content, Loyal, Balanced) |
+Safe defaults: `Apply=false` = shadow mode (logs the shapes the mod drew vs what V2 would draw, every 500 arcs); refuses to patch if `emskin/version.txt` is not 4.1.1; every patch wrapped in try/catch. Config via BepInEx cfg (weights, ambition share). Known v0.1 gaps: potential/headroom not read yet (assumed 1.0), environment uses the club-rank "Job" proxy (not opponent strength), coaching uses the mod's Q (saturated), Ambition not persisted/shown in UI.
+
+### Offline sim (arc-level, `analysis/arcpop.py`, results `export/sim_baseline.csv`, `export/sim_patched.csv`)
+Mean change in stars per year by age band:
+| Age | real game (4 y) | sim baseline | sim patched |
+|---|---|---|---|
+| <=17 | +0.112 | +0.023 | +0.059 |
+| 17-19 | +0.048 | +0.010 | +0.025 |
+| 19-21 | -0.010 | -0.007 | -0.006 |
+| 21-24 | -0.078 | -0.048 | -0.012 |
+| 24-27 | -0.126 | -0.094 | -0.044 |
+| 27+ | -0.210 | -0.132 | -0.130 |
+The replica is biased optimistic by ~0.04-0.09 (young growth too low, old decline too mild), so only the patched-minus-baseline difference is meaningful: +0.04 young, +0.04 at 21-24, +0.05 at 24-27, ~0 at 27+. The first guess of parameters does not yet turn 21-27 into growth/flat as designed; tuning is the next step. Top-50 stars and age stay close to baseline in both (no inflation).
+
+### How to compare against the real game
+1. Install the plugin in shadow mode on a scratch career; compare logged shape counts with `sim` predictions.
+2. After running, `py -3 analysis/compare.py <slot>` prints real stars change by age band and top-50 level next to the sim tables.
+
+## 9. Tuning batch (2026-12-21, offline)
+
+* Fast vectorised sim `analysis/arcvec.py` (staggered arcs, retirement/newgen replacement, 0.05 s per 8-year run); tuner `analysis/tune.py` (random search + 12 local-refinement rounds on 16 cores, ~1,500 candidates x 4 seeds x 8 years, plus 10 counterfactual sims each); validation `analysis/validate.py` (100 seeds). Final parameters `export/theta_v4.json` -> `plugin-growthv2/growthv2-theta.txt` (the mod's own ageing constants 0.0204/0.0102 are kept because the plugin cannot patch them).
+* Sim baseline is bias-corrected to the real game (bias = real - replica per age band).
+* Result (real units, stars/yr, 100 seeds, 95% CI <= 0.002):
+
+| Age | real baseline | patched v4 | target |
+|---|---|---|---|
+| <=17 | +0.112 | +0.223 | +0.16 |
+| 17-19 | +0.048 | +0.128 | +0.10 |
+| 19-21 | -0.009 | +0.028 | +0.06 |
+| 21-24 | -0.077 | -0.013 | +0.03 |
+| 24-27 | -0.127 | -0.067 | -0.03 |
+| 27+ | -0.209 | -0.178 | -0.18 |
+
+* Driver effects (stars/yr, ages 17-27, low vs high input): playing time 0 -> 200 maps **+0.136**, coaching 0.1 -> 0.9 **+0.070**, determination **+0.039**, environment **+0.035**, ambition **+0.027**. Order matches the brief (playing time > coaching > determination). Best vs worst conditions: ages 17-19 +0.33 vs -0.03, 21-24 +0.20 vs -0.06.
+* Stability: top-50 stars 4.40 -> 4.65 (year 1-2 transient) -> 4.46 (year 8); top-50 age 23.8 -> 26.4; population mean 2.27 -> 2.44 plateau 2.39 at year 8 (+5% vs start, baseline drifts -6%); mean age unchanged.
+* Not reached: 21-27 stays slightly negative instead of flat/positive (limited by the fixed ageing constants and fader slides); young growth is stronger than the target; environment effect is small because the live proxy (club-rank "Job") has little spread.
+* Plugin v0.2 (`plugin-growthv2/bin/`): theta-driven shape re-weighting, speed/gain/duration changes in `Draw`, and a `Target` prefix that replaces the playing-time clock factor; potential read from `Growth._plans`; still `Apply=false` by default.
+
+### Decision: ready for a live shadow test
+Enough data for the live patch step (shadow first, then apply on a scratch career, then compare with `analysis/compare.py`); more offline tuning would only fit noise given the replica's 0.04-0.09 bias. Live-only unknowns: whether `Draw`/`Target` argument positions match (checked by shadow logging), real opponent-strength environment (v3), real staff quality for coaching (v3), Ambition persistence/UI.

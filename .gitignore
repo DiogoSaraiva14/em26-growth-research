@@ -1,0 +1,15 @@
+# never commit game data, saves, mod binaries or decompiled third-party code
+*.mpack
+*.pkl
+*.dll
+*.pdb
+bin/
+obj/
+out/
+snapshots/
+backup-*/
+il_dump/
+*.csv
+!export/sim_baseline.csv
+!export/sim_patched.csv
+__pycache__/
