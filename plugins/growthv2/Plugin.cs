@@ -16,12 +16,15 @@ namespace EM26GrowthV2
     [BepInPlugin("local.em26.growthv2", "EM26 Growth V2", "0.3.0")]
     public class Plugin : BasePlugin
     {
-        public static Plugin I; public static ConfigEntry<bool> Apply; public static ConfigEntry<float> WPlay, WCoach, WEnv, AmbW;
+        public static Plugin I; public static ConfigEntry<bool> Apply, UseTranspilers, UseArcPatch, UseProd; public static ConfigEntry<float> WPlay, WCoach, WEnv, AmbW;
         public static string StateDir;
         public override void Load()
         {
             I = this;
             Apply = Config.Bind("General", "Apply", false, "false = shadow mode (log only); true = change the arcs");
+            UseTranspilers = Config.Bind("Safety", "Transpilers", true, "patch hard-coded constants inside the mod (Own/Target/Step)");
+            UseArcPatch = Config.Bind("Safety", "ArcPatch", true, "re-draw career arcs (Draw/Target/Step hooks)");
+            UseProd = Config.Bind("Safety", "Productivity", true, "replace the noisy determination multiplier");
             WPlay = Config.Bind("Weights", "PlayingTime", 0.45f, "Q weight of playing time");
             WCoach = Config.Bind("Weights", "Coaching", 0.30f, "Q weight of coaching");
             WEnv = Config.Bind("Weights", "Environment", 0.25f, "Q weight of competition level");
@@ -39,9 +42,7 @@ namespace EM26GrowthV2
         }
         public static void PatchAll(Harmony h)
         {
-            Patch(h, Core.Growth, "Step", nameof(P.StepPre), null);
-            Patch(h, Core.Path, "Draw", null, nameof(P.DrawPost));
-            Patch(h, Core.Path, "Target", nameof(P.TargetPre), null);
+            if (UseArcPatch.Value) { Patch(h, Core.Growth, "Step", nameof(P.StepPre), null); Patch(h, Core.Path, "Draw", null, nameof(P.DrawPost)); Patch(h, Core.Path, "Target", nameof(P.TargetPre), null); }
             Tx.Apply(h);
         }
         static void Patch(Harmony h, Type t, string name, string pre, string post)
@@ -140,18 +141,18 @@ namespace EM26GrowthV2
             if (IsF(l[i], 0.005753425f)) return "attr_dec_floor";
             return null;
         });
-        public static bool ProductivityPre(ref float __result, object[] __args)
+        public static bool ProductivityPre(ref float __result, object pl, float pro, DateTime today)
         {   // replace the noisy multiplier by a mostly deterministic one: mean = prod_base + prod_slope*P, small noise
             if (!Th.Has("prod_base")) return true;
-            float p = Convert.ToSingle(__args[1]); uint h = 2166136261; foreach (char c in Convert.ToString(__args[0].GetType().GetField("Key")?.GetValue(__args[0])) + __args[2]) { h ^= c; h *= 16777619; }
+            float p = pro; uint h = 2166136261; foreach (char c in Convert.ToString(pl?.GetType().GetField("Key")?.GetValue(pl)) + today.Ticks) { h ^= c; h *= 16777619; }
             float n = (((h >> 8) & 0xFFFF) / 65535f + ((h >> 24) & 0xFF) / 255f - 1f) * 1.2f;
             __result = Math.Max(0.1f, Th.G("prod_base") + Th.G("prod_slope") * p + Th.G("prod_noise") * n); return false;
         }
         public static void Apply(Harmony h)
         {
             var gt = Core.Growth; var pt = Core.Path;
-            T(h, pt, "Own", nameof(OwnT)); T(h, pt, "Target", nameof(TargetT)); T(h, gt, "Step", nameof(StepT));
-            var pm = AccessTools.Method(gt, "Productivity"); if (pm != null) h.Patch(pm, new HarmonyMethod(typeof(Tx).GetMethod(nameof(ProductivityPre))));
+            if (Plugin.UseTranspilers.Value) { T(h, pt, "Own", nameof(OwnT)); T(h, pt, "Target", nameof(TargetT)); T(h, gt, "Step", nameof(StepT)); }
+            var pm = AccessTools.Method(gt, "Productivity"); if (Plugin.UseProd.Value && pm != null) h.Patch(pm, new HarmonyMethod(typeof(Tx).GetMethod(nameof(ProductivityPre))));
             Plugin.I.Log.LogInfo("growthv2: deep patches installed, " + Count + " constants wired (inert until growthv2-theta.txt defines their keys)");
         }
         static void T(Harmony h, Type t, string name, string tr)
@@ -176,7 +177,7 @@ namespace EM26GrowthV2
     public static class P
     {
         public static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
-        public static void StepPre(object[] __args) { Ctx.User = __args.Length > 0 ? __args[0] : null; try { if (__args.Length > 1 && __args[1] is DateTime d) Ctx.Day = d; } catch { } }
+        public static void StepPre(object p, DateTime today) { Ctx.User = p; Ctx.Day = today; }
 
         // Ambition: deterministic from the player id, nudged by Productivity/Loyalty; stored/displayed via AmbitionLabel
         public static float Ambition(string id, float prod, float loy)
@@ -209,24 +210,24 @@ namespace EM26GrowthV2
             try { var gt = Core.Growth; var plans = AccessTools.Field(gt, "_plans").GetValue(null); var item = plans.GetType().GetMethod("get_Item").Invoke(plans, new object[] { id });
                   return Convert.ToSingle(item.GetType().GetField("Pot").GetValue(item)) / 4f; } catch { return fallback; }
         }
-        public static void TargetPre(object[] __args)
+        public static void TargetPre(object pl, string id, float age, DateTime today, ref float workClock)
         {   // arg 9 = the mod's playing-time factor (clock rate = 0.5 * arg9); replace it with the V2 clock rate
             try
             {
-                if (!Plugin.Apply.Value) return; var user = __args[0]; string id = Convert.ToString(__args[1]); float age = Convert.ToSingle(__args[3]);
-                Inputs(user, id, 0f, 0f, __args[10], out float pt, out float det, out float amb, out float co, out float ev, out float mapsYr);
+                if (!Plugin.Apply.Value) return; var user = pl;
+                Inputs(user, id, 0f, 0f, today, out float pt, out float det, out float amb, out float co, out float ev, out float mapsYr);
                 float speed = 0.75f + 0.5f * ((1f - Plugin.AmbW.Value) * det + Plugin.AmbW.Value * amb);
                 float rate = (Th.G("te_base") + Th.G("te_slope") * (1f - Exp(-mapsYr / 70f))) * (0.85f + 0.3f * speed) * (1f + Th.G("te_prime") * (age > 19f && age <= 25f ? 1f : 0f));
-                __args[9] = Convert.ChangeType(rate / 0.5f, __args[9].GetType());
+                workClock = rate / 0.5f;
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: TargetPre - " + e.Message); }
         }
-        public static void DrawPost(object __result, object[] __args)
+        public static void DrawPost(object __result, string key, float age0, float R)
         {
             try
             {
                 if (__result == null || Ctx.User == null) return;
-                var rt = __result.GetType(); string id = Convert.ToString(__args[0]); float age = Convert.ToSingle(__args[2]), stars = Convert.ToSingle(__args[3]) / 4f;
+                var rt = __result.GetType(); string id = key; float age = age0, stars = R / 4f;
                 float q0 = Convert.ToSingle(rt.GetField("Q").GetValue(__result)), job = 0f; try { job = Convert.ToSingle(rt.GetField("Job").GetValue(__result)); } catch { }
                 Inputs(Ctx.User, id, q0, job, Ctx.Day == default ? DateTime.Today : Ctx.Day, out float pt, out float det, out float amb, out float co, out float ev, out float mapsYr);
                 float qq = 0.45f * pt + 0.30f * co + 0.25f * ev + Th.G("qshift"); float speed = 0.75f + 0.5f * ((1f - Plugin.AmbW.Value) * det + Plugin.AmbW.Value * amb);
