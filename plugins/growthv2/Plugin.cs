@@ -41,11 +41,11 @@ namespace EM26GrowthV2
             if (cur != null) Core.Attach(cur); else Log.LogInfo("growthv2: core not loaded yet - waiting for it");
             Log.LogInfo("growthv2: loaded, mode = " + (Apply.Value ? "APPLY" : "SHADOW (log only)"));
         }
-        public static void PatchAll(Harmony h)
+        public static void PatchAll(Harmony h, Type growth, Type path)
         {
             int st = Stage.Value; I.Log.LogInfo("growthv2: stage " + st);
-            if (UseArcPatch.Value) { if (st >= 1) Patch(h, Core.Growth, "Step", nameof(P.StepPre), null); if (st >= 2) Patch(h, Core.Path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) Patch(h, Core.Path, "Target", nameof(P.TargetPre), null); }
-            if (st >= 4) Tx.Apply(h);
+            if (UseArcPatch.Value) { if (st >= 1) Patch(h, growth, "Step", nameof(P.StepPre), null); if (st >= 2) Patch(h, path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) Patch(h, path, "Target", nameof(P.TargetPre), null); }
+            if (st >= 4) Tx.Apply(h, growth, path);
         }
         static void Patch(Harmony h, Type t, string name, string pre, string post)
         {
@@ -58,16 +58,19 @@ namespace EM26GrowthV2
     // The iamgri mod reloads its whole core (a new EMSkinCore assembly) every time a game is left, so patches must follow the newest generation.
     public static class Core
     {
-        public static System.Reflection.Assembly Asm; public static Type Growth, Path; public static Harmony H; public static int Gen;
+        public static System.Reflection.Assembly Last; public static Harmony H; public static int Gen; static readonly HashSet<System.Reflection.Assembly> Seen = new HashSet<System.Reflection.Assembly>();
+        // hooks set Ctx.Asm from the patched method, so every call uses the generation that is actually running
+        public static Type Growth { get { var a = Ctx.Asm ?? Last; return a?.GetType("Growth"); } }
+        public static Type Path { get { var a = Ctx.Asm ?? Last; return a?.GetType("GrowthPath"); } }
         public static void Attach(System.Reflection.Assembly a)
         {
             try
             {
-                if (a == Asm) return; if (H != null) { try { H.UnpatchSelf(); } catch { } }
-                Asm = a; Gen++; Growth = a.GetType("Growth"); Path = a.GetType("GrowthPath"); Ctx.Reset();
-                if (Growth == null || Path == null) { Plugin.I.Log.LogWarning("growthv2: generation " + Gen + " has no Growth/GrowthPath - not patched"); return; }
-                Plugin.PatchAll(H);
-                Plugin.I.Log.LogInfo("growthv2: patched core generation " + Gen + " (" + a.GetName().Version + ")");
+                if (!Seen.Add(a)) return; Last = a; Gen++;
+                Type g = a.GetType("Growth"), p = a.GetType("GrowthPath");
+                if (g == null || p == null) { Plugin.I.Log.LogWarning("growthv2: generation " + Gen + " has no Growth/GrowthPath - not patched"); return; }
+                Plugin.PatchAll(H, g, p);
+                Plugin.I.Log.LogInfo("growthv2: patched core generation " + Gen + " (" + a.GetName().Version + ", " + a.GetHashCode() + ")");
             }
             catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: attach failed - " + e.Message); }
         }
@@ -75,9 +78,9 @@ namespace EM26GrowthV2
 
     public static class Ctx
     {
-        [ThreadStatic] public static object User; [ThreadStatic] public static DateTime Day;
+        [ThreadStatic] public static object User; [ThreadStatic] public static DateTime Day; [ThreadStatic] public static System.Reflection.Assembly Asm;
         public static void Reset() { Counter = 0; Changed = 0; QBar = 0.6f; QN = 0; ShapeBefore.Clear(); ShapeAfter.Clear(); }
-        public static float QBar = 0.6f; public static int QN; public static int Counter, Changed; public static Dictionary<int, int> ShapeBefore = new Dictionary<int, int>(), ShapeAfter = new Dictionary<int, int>();
+        public static HashSet<int> SeenAsm = new HashSet<int>(); public static float QBar = 0.6f; public static int QN; public static int Counter, Changed; public static Dictionary<int, int> ShapeBefore = new Dictionary<int, int>(), ShapeAfter = new Dictionary<int, int>();
         public static float Attr(object user, int idx)
         {
             try { var a = user.GetType().GetProperty("Attributes").GetValue(user); var gv = a.GetType().GetMethod("GetValue");
@@ -150,9 +153,8 @@ namespace EM26GrowthV2
             float n = (((h >> 8) & 0xFFFF) / 65535f + ((h >> 24) & 0xFF) / 255f - 1f) * 1.2f;
             __result = Math.Max(0.1f, Th.G("prod_base") + Th.G("prod_slope") * p + Th.G("prod_noise") * n); return false;
         }
-        public static void Apply(Harmony h)
+        public static void Apply(Harmony h, Type gt, Type pt)
         {
-            var gt = Core.Growth; var pt = Core.Path;
             if (Plugin.UseTranspilers.Value) { T(h, pt, "Own", nameof(OwnT)); T(h, pt, "Target", nameof(TargetT)); T(h, gt, "Step", nameof(StepT)); }
             var pm = AccessTools.Method(gt, "Productivity"); if (Plugin.UseProd.Value && pm != null) h.Patch(pm, new HarmonyMethod(typeof(Tx).GetMethod(nameof(ProductivityPre))));
             Plugin.I.Log.LogInfo("growthv2: deep patches installed, " + Count + " constants wired (inert until growthv2-theta.txt defines their keys)");
@@ -179,7 +181,7 @@ namespace EM26GrowthV2
     public static class P
     {
         public static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
-        public static void StepPre(object p, DateTime today) { Ctx.User = p; Ctx.Day = today; }
+        public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; }
 
         // Ambition: deterministic from the player id, nudged by Productivity/Loyalty; stored/displayed via AmbitionLabel
         public static float Ambition(string id, float prod, float loy)
@@ -212,8 +214,9 @@ namespace EM26GrowthV2
             try { var gt = Core.Growth; var plans = AccessTools.Field(gt, "_plans").GetValue(null); var item = plans.GetType().GetMethod("get_Item").Invoke(plans, new object[] { id });
                   return Convert.ToSingle(item.GetType().GetField("Pot").GetValue(item)) / 4f; } catch { return fallback; }
         }
-        public static void TargetPre(object pl, string id, float age, DateTime today, ref float workClock)
-        {   // arg 9 = the mod's playing-time factor (clock rate = 0.5 * arg9); replace it with the V2 clock rate
+        public static void TargetPre(object pl, string id, float age, DateTime today, ref float workClock, MethodBase __originalMethod)
+        {
+            Ctx.Asm = __originalMethod?.DeclaringType?.Assembly;   // arg 9 = the mod's playing-time factor (clock rate = 0.5 * arg9); replace it with the V2 clock rate
             try
             {
                 if (!Plugin.Apply.Value) return; var user = pl;
@@ -224,11 +227,13 @@ namespace EM26GrowthV2
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: TargetPre - " + e.Message); }
         }
-        public static void DrawPost(object __result, string key, float age0, float R)
+        public static void DrawPost(object __result, string key, float age0, float R, MethodBase __originalMethod)
         {
+            Ctx.Asm = __originalMethod?.DeclaringType?.Assembly;
             try
             {
                 if (__result == null || Ctx.User == null) return;
+                if (Ctx.SeenAsm.Add(Ctx.Asm?.GetHashCode() ?? 0)) Plugin.I.Log.LogInfo("growthv2: first arc drawn by core copy " + (Ctx.Asm?.GetHashCode() ?? 0) + " (Apply=" + Plugin.Apply.Value + ")");
                 var rt = __result.GetType(); string id = key; float age = age0, stars = R / 4f;
                 float q0 = Convert.ToSingle(rt.GetField("Q").GetValue(__result)), job = 0f; try { job = Convert.ToSingle(rt.GetField("Job").GetValue(__result)); } catch { }
                 Inputs(Ctx.User, id, q0, job, Ctx.Day == default ? DateTime.Today : Ctx.Day, out float pt, out float det, out float amb, out float co, out float ev, out float mapsYr);
