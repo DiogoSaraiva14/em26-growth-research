@@ -1,0 +1,3 @@
+# players allowed a potential near 5 stars (the apex of each role); everybody else is compressed/capped by pa_comp_from / pa_comp_slope / pa_ceiling
+donk
+ZywOo

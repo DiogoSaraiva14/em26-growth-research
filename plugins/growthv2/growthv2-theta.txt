@@ -80,3 +80,13 @@ role_sd_rifler=0.121
 
 # tier-5 ladder: synthetic maps a year for orgless players (0 = off)
 ladder_maps=0
+
+# PA tail: compress above 4.3 stars (slope 0.5), hard ceiling 4.7 stars, apex list exempt
+pa_comp_from=4.3
+pa_comp_slope=0.5
+pa_ceiling=4.7
+
+# ageing of the aim/physical attributes (the mod: -0.75/yr at 24-27, -1.4..-1.8/yr at 29-33; Aleskib Reaction 10 -> 4.8 in 2 years)
+dec_mult_mid=0.5
+dec_mult_old=0.95
+attr_dec_rate=0.03

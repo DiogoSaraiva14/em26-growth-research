@@ -37,7 +37,7 @@ namespace EM26GrowthV2
             var ver = Path.Combine(StateDir, "version.txt"); string v = File.Exists(ver) ? File.ReadAllText(ver).Trim() : "?";
             if (!v.StartsWith("4.1.1")) { Log.LogWarning("growthv2: mod version '" + v + "' is not 4.1.1 - patches not applied (re-check the IL first)"); return; }
             string dir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
-            Shape.Load(Path.Combine(dir, "growthv2-shape-table.tsv")); Th.Load(Path.Combine(dir, "growthv2-theta.txt"));
+            Shape.Load(Path.Combine(dir, "growthv2-shape-table.tsv")); Apex.Load(Path.Combine(dir, "growthv2-apex.txt")); Th.Load(Path.Combine(dir, "growthv2-theta.txt"));
             AppDomain.CurrentDomain.AssemblyLoad += (s, e) => { if (e.LoadedAssembly.GetName().Name == "EMSkinCore") Core.Attach(e.LoadedAssembly); };
             System.Reflection.Assembly cur = null; foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) if (a.GetName().Name == "EMSkinCore") cur = a;
             if (cur != null) Core.Attach(cur); else Log.LogInfo("growthv2: core not loaded yet - waiting for it");
@@ -388,6 +388,13 @@ namespace EM26GrowthV2
         static float Clamp01(float x) { return Math.Max(0f, Math.Min(1f, x)); }
     }
 
+    public static class Apex
+    {
+        static readonly HashSet<string> S = new HashSet<string>();
+        public static void Load(string f) { if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { var t = l.Trim(); if (t != "" && !t.StartsWith("#")) S.Add(t); } }
+        public static bool Has(string id) { return S.Contains(id); }
+    }
+
     public static class Shape
     {
         static float[,][] T = new float[6, 4][];
@@ -412,6 +419,10 @@ namespace EM26GrowthV2
                 if (!Plugin.Apply.Value || !Th.Has("pot_shift_cap") || pl == null) return;
                 float drawn = Convert.ToSingle(pl.GetType().GetField("PotDrawn").GetValue(pl)); if (drawn < 0f) return;
                 float cap = drawn + Th.G("pot_shift_cap"); if (__result > cap) __result = cap;
+                // PA tail: only the apex players (growthv2-apex.txt) may have a potential near 5 stars; everybody else is compressed above pa_comp_from and capped at pa_ceiling,
+                // never below his current rating (so veterans are not touched). Variable PA (the mod draws +-0.5 stars for kids) stays, the jackpot tail goes.
+                if (Th.Has("pa_ceiling") && !Apex.Has(id)) { float cr = 0f; try { var u = Ctx.User; if (u != null && Convert.ToString(u.GetType().GetProperty("Id")?.GetValue(u)) == id) cr = Ctx.Num(u, "Rating"); if (float.IsNaN(cr)) cr = 0f; } catch { }
+                    float f = Th.G("pa_comp_from") * 4f, r = __result; if (r > f) r = f + (r - f) * Th.G("pa_comp_slope"); r = Math.Min(r, Th.G("pa_ceiling") * 4f); __result = Math.Max(r, Math.Min(cr, __result)); }
                 float pb = Primes.ActiveBonus(id, Primes.Today); if (pb > 0f) __result = Math.Min(20f, Math.Max(__result, drawn + pb * 4f));
             }
             catch { }
