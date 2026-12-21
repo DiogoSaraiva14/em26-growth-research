@@ -27,18 +27,22 @@ namespace EM26GrowthV2
             WEnv = Config.Bind("Weights", "Environment", 0.25f, "Q weight of competition level");
             AmbW = Config.Bind("Weights", "AmbitionShare", 0.4f, "share of the speed term that comes from Ambition (rest = Determination)");
             StateDir = Path.Combine(Paths.BepInExRootPath, "emskin");
-            var h = new Harmony("local.em26.growthv2");
-            Type growth = AccessTools.TypeByName("Growth"), path = AccessTools.TypeByName("GrowthPath");
-            if (growth == null || path == null) { Log.LogWarning("growthv2: Growth/GrowthPath not found - the iamgri mod is missing or changed; nothing patched"); return; }
+            Core.H = new Harmony("local.em26.growthv2");
             var ver = Path.Combine(StateDir, "version.txt"); string v = File.Exists(ver) ? File.ReadAllText(ver).Trim() : "?";
             if (!v.StartsWith("4.1.1")) { Log.LogWarning("growthv2: mod version '" + v + "' is not 4.1.1 - patches not applied (re-check the IL first)"); return; }
-            Patch(h, growth, "Step", nameof(P.StepPre), null);
-            Patch(h, path, "Draw", null, nameof(P.DrawPost));
             string dir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
             Shape.Load(Path.Combine(dir, "growthv2-shape-table.tsv")); Th.Load(Path.Combine(dir, "growthv2-theta.txt"));
-            Patch(h, path, "Target", nameof(P.TargetPre), null);
-            Tx.Apply(h);
+            AppDomain.CurrentDomain.AssemblyLoad += (s, e) => { if (e.LoadedAssembly.GetName().Name == "EMSkinCore") Core.Attach(e.LoadedAssembly); };
+            System.Reflection.Assembly cur = null; foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) if (a.GetName().Name == "EMSkinCore") cur = a;
+            if (cur != null) Core.Attach(cur); else Log.LogInfo("growthv2: core not loaded yet - waiting for it");
             Log.LogInfo("growthv2: loaded, mode = " + (Apply.Value ? "APPLY" : "SHADOW (log only)"));
+        }
+        public static void PatchAll(Harmony h)
+        {
+            Patch(h, Core.Growth, "Step", nameof(P.StepPre), null);
+            Patch(h, Core.Path, "Draw", null, nameof(P.DrawPost));
+            Patch(h, Core.Path, "Target", nameof(P.TargetPre), null);
+            Tx.Apply(h);
         }
         static void Patch(Harmony h, Type t, string name, string pre, string post)
         {
@@ -48,9 +52,28 @@ namespace EM26GrowthV2
     }
 
     // Per-player context captured when the mod's weekly Step starts (Draw is called from inside Step -> Target).
+    // The iamgri mod reloads its whole core (a new EMSkinCore assembly) every time a game is left, so patches must follow the newest generation.
+    public static class Core
+    {
+        public static System.Reflection.Assembly Asm; public static Type Growth, Path; public static Harmony H; public static int Gen;
+        public static void Attach(System.Reflection.Assembly a)
+        {
+            try
+            {
+                if (a == Asm) return; if (H != null) { try { H.UnpatchSelf(); } catch { } }
+                Asm = a; Gen++; Growth = a.GetType("Growth"); Path = a.GetType("GrowthPath"); Ctx.Reset();
+                if (Growth == null || Path == null) { Plugin.I.Log.LogWarning("growthv2: generation " + Gen + " has no Growth/GrowthPath - not patched"); return; }
+                Plugin.PatchAll(H);
+                Plugin.I.Log.LogInfo("growthv2: patched core generation " + Gen + " (" + a.GetName().Version + ")");
+            }
+            catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: attach failed - " + e.Message); }
+        }
+    }
+
     public static class Ctx
     {
         [ThreadStatic] public static object User; [ThreadStatic] public static DateTime Day;
+        public static void Reset() { Counter = 0; Changed = 0; QBar = 0.6f; QN = 0; ShapeBefore.Clear(); ShapeAfter.Clear(); }
         public static float QBar = 0.6f; public static int QN; public static int Counter, Changed; public static Dictionary<int, int> ShapeBefore = new Dictionary<int, int>(), ShapeAfter = new Dictionary<int, int>();
         public static float Attr(object user, int idx)
         {
@@ -126,7 +149,7 @@ namespace EM26GrowthV2
         }
         public static void Apply(Harmony h)
         {
-            var gt = AccessTools.TypeByName("Growth"); var pt = AccessTools.TypeByName("GrowthPath");
+            var gt = Core.Growth; var pt = Core.Path;
             T(h, pt, "Own", nameof(OwnT)); T(h, pt, "Target", nameof(TargetT)); T(h, gt, "Step", nameof(StepT));
             var pm = AccessTools.Method(gt, "Productivity"); if (pm != null) h.Patch(pm, new HarmonyMethod(typeof(Tx).GetMethod(nameof(ProductivityPre))));
             Plugin.I.Log.LogInfo("growthv2: deep patches installed, " + Count + " constants wired (inert until growthv2-theta.txt defines their keys)");
@@ -177,13 +200,13 @@ namespace EM26GrowthV2
         {
             pt = det = amb = co = ev = 0.5f; mapsYr = 0f;
             float prod = Ctx.Attr(user, 12), loy = Ctx.Attr(user, 14); det = Clamp(prod / 20f, 0f, 1f); amb = Ambition(id, prod, loy);
-            try { var gt = AccessTools.TypeByName("Growth"); var dn = AccessTools.Method(gt, "DayNo").Invoke(null, new object[] { day });
+            try { var gt = Core.Growth; var dn = AccessTools.Method(gt, "DayNo").Invoke(null, new object[] { day });
                   mapsYr = Convert.ToSingle(AccessTools.Method(gt, "Maps90").Invoke(null, new[] { user, dn })) * 4f; } catch { }
             pt = 1f - Exp(-mapsYr / 70f); co = Clamp(0.5f + 0.5f * coachQ, 0f, 1f); ev = 1f / (1f + Exp(-(job + 0.3f) / 0.6f)); return true;
         }
         static float Pot(string id, float fallback)
         {
-            try { var gt = AccessTools.TypeByName("Growth"); var plans = AccessTools.Field(gt, "_plans").GetValue(null); var item = plans.GetType().GetMethod("get_Item").Invoke(plans, new object[] { id });
+            try { var gt = Core.Growth; var plans = AccessTools.Field(gt, "_plans").GetValue(null); var item = plans.GetType().GetMethod("get_Item").Invoke(plans, new object[] { id });
                   return Convert.ToSingle(item.GetType().GetField("Pot").GetValue(item)) / 4f; } catch { return fallback; }
         }
         public static void TargetPre(object[] __args)
