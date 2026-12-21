@@ -57,7 +57,7 @@ namespace EM26GrowthV2
             if (ledgerOn) return;
             try
             {
-                var fe = AccessTools.TypeByName("FormEngine"); var m = fe?.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic).FirstOrDefault(x => x.Name == "UpdateFormAfterMap" && x.GetParameters().Length == 3);
+                var fe = GT.Get("FormEngine"); var m = fe?.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic).FirstOrDefault(x => x.Name == "UpdateFormAfterMap" && x.GetParameters().Length == 3);
                 if (m == null) { I.Log.LogWarning("growthv2: FormEngine.UpdateFormAfterMap(player, record, bool) not found - primes off"); return; }
                 h.Patch(m, null, new HarmonyMethod(typeof(Ledger).GetMethod(nameof(Ledger.AfterMapPost)))); ledgerOn = true; I.Log.LogInfo("growthv2: prime ledger hooked on " + m.DeclaringType.Name + "." + m.Name);
             }
@@ -72,6 +72,15 @@ namespace EM26GrowthV2
 
     // Per-player context captured when the mod's weekly Step starts (Draw is called from inside Step -> Target).
     // The iamgri mod reloads its whole core (a new EMSkinCore assembly) every time a game is left, so patches must follow the newest generation.
+    public static class GT
+    {
+        static readonly Dictionary<string, Type> C = new Dictionary<string, Type>();
+        public static Type Get(string name)
+        {
+            lock (C) { if (C.TryGetValue(name, out var t)) return t; t = typeof(DataPlayer).Assembly.GetType(name); if (t == null) { try { t = AccessTools.TypeByName(name); } catch { } } C[name] = t; return t; }
+        }
+    }
+
     public static class Core
     {
         public static System.Reflection.Assembly Last; public static Harmony H; public static int Gen; static readonly HashSet<System.Reflection.Assembly> Seen = new HashSet<System.Reflection.Assembly>();
@@ -192,7 +201,7 @@ namespace EM26GrowthV2
         public class Prime { public string Id, Nick, Group; public float Bonus; public int Start, End; }
         static readonly Dictionary<string, List<Prime>> By = new Dictionary<string, List<Prime>>(); static string path; static int loadedSlot = -1;
         static int DayNo(DateTime d) { try { return Convert.ToInt32(AccessTools.Method(Core.Growth, "DayNo").Invoke(null, new object[] { d })); } catch { return (int)(d - new DateTime(2000, 1, 1)).TotalDays; } }
-        static DateTime cd; static int cdn; public static int Today { get { var d = (Ctx.Day == default ? DateTime.Today : Ctx.Day).Date; if (d != cd) { cdn = DayNo(d); cd = d; } return cdn; } }
+        static DateTime cd; static int cdn; public static int Today { get { var d = (Ctx.Day != default ? Ctx.Day : Gen.Last != default ? Gen.Last : DateTime.Today).Date; if (d != cd) { cdn = DayNo(d); cd = d; } return cdn; } }
         static void EnsureLoaded()
         {
             int slot = -1; try { slot = Convert.ToInt32(AccessTools.Method(Core.Growth, "Slot").Invoke(null, null)); } catch { }
@@ -226,6 +235,7 @@ namespace EM26GrowthV2
         class Acc { public string Tour, Team, Id, Nick; public int Tier; public string Role; public DateTime Last; public int Maps, Rounds, K, D, A, Dmg, Kast; public bool Done; public float Rating; }
         static readonly Dictionary<string, Acc> A = new Dictionary<string, Acc>(); static readonly Dictionary<string, List<float>> Qual = new Dictionary<string, List<float>>(); static readonly Dictionary<string, List<DateTime>> QualDay = new Dictionary<string, List<DateTime>>();
         static readonly HashSet<string> SeenTier = new HashSet<string>(); static int lastEval = int.MinValue; public static int Granted;
+        static MethodInfo TdbM;
         static object Prop(object o, string n) { try { return o?.GetType().GetProperty(n)?.GetValue(o); } catch { return null; } }
         static int I(object o) { try { return Convert.ToInt32(o); } catch { return 0; } }
         public static void AfterMapPost(object __0, object __1)
@@ -234,7 +244,7 @@ namespace EM26GrowthV2
             {
                 if (!Plugin.Apply.Value || !Plugin.UsePrimes.Value || __0 == null || __1 == null) return;
                 string id = Convert.ToString(Prop(__0, "Id")), nick = Convert.ToString(Prop(__0, "Nick")), team = Convert.ToString(Prop(__0, "TeamId")); if (string.IsNullOrEmpty(team)) return;
-                var tdb = AccessTools.TypeByName("DataTournaments"); var m = AccessTools.Method(tdb, "TryGetTeamActiveTournament"); if (m == null) return;
+                var m = TdbM ?? (TdbM = AccessTools.Method(GT.Get("DataTournaments"), "TryGetTeamActiveTournament")); if (m == null) return;
                 var args = new object[] { team, null }; if (!(bool)m.Invoke(null, args) || args[1] == null) return;
                 object t = args[1]; string tid = Convert.ToString(Prop(t, "Id")), tname = Convert.ToString(Prop(t, "Name")); int tier = I(Prop(t, "Tier"));
                 if (SeenTier.Add(tier + "|" + tname.Split(' ')[0])) Plugin.I.Log.LogInfo("growthv2: ledger sees tier value " + tier + " for '" + tname + "'");
@@ -242,7 +252,7 @@ namespace EM26GrowthV2
                 string key = tid + "|" + id; lock (A)
                 {
                     if (!A.TryGetValue(key, out var a)) A[key] = a = new Acc { Tour = tid, Team = team, Id = id, Nick = nick, Tier = tier, Role = RoleOf(__0) };
-                    a.Maps++; a.Rounds += rounds; a.K += I(Prop(__1, "Kills")); a.D += I(Prop(__1, "Deaths")); a.A += I(Prop(__1, "Assists")); a.Dmg += I(Prop(__1, "Damage")); a.Kast += I(Prop(__1, "KASTCount")); a.Last = Ctx.Day;
+                    a.Maps++; a.Rounds += rounds; a.K += I(Prop(__1, "Kills")); a.D += I(Prop(__1, "Deaths")); a.A += I(Prop(__1, "Assists")); a.Dmg += I(Prop(__1, "Damage")); a.Kast += I(Prop(__1, "KASTCount")); a.Last = Gen.Last != default ? Gen.Last : Ctx.Day;   // Ctx.Day is thread-static and empty on the thread that records maps
                 }
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: ledger map - " + e.Message); }
@@ -317,7 +327,7 @@ namespace EM26GrowthV2
             if (on) return; on = true;
             try
             {
-                var rr = AccessTools.TypeByName("RetirementRoll"); if (rr == null) { Plugin.I.Log.LogWarning("growthv2: RetirementRoll not found - gen hooks off"); return; }
+                var rr = GT.Get("RetirementRoll"); if (rr == null) { Plugin.I.Log.LogWarning("growthv2: RetirementRoll not found - gen hooks off"); return; }
                 bool b1 = false, b2 = false;
                 var m = AccessTools.Method(rr, "TakeBirthsOwed"); if (m != null) try { h.Patch(m, null, new HarmonyMethod(typeof(Gen).GetMethod(nameof(BirthsPost))) { priority = Priority.Last }); b1 = true; } catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: births hook failed - " + e.GetType().Name + ": " + e.Message); }
                 // RollStaffOutcome (enum result) cannot be patched by the IL2CPP patcher; SpawnStaffFromPlan(DataPlayer) is void: a prefix that skips the spawn does the same job
@@ -342,7 +352,7 @@ namespace EM26GrowthV2
             {
                 foreach (var tn in new[] { "DataStaffs", "DataStaff" })
                 {
-                    var t = AccessTools.TypeByName(tn); if (t == null) { Plugin.I.Log.LogInfo("growthv2: probe - " + tn + " not found"); continue; }
+                    var t = GT.Get(tn); if (t == null) { Plugin.I.Log.LogInfo("growthv2: probe - " + tn + " not found"); continue; }
                     var chain = new List<string>(); for (var b = t; b != null && chain.Count < 8; b = b.BaseType) chain.Add(b.Name);
                     var ms = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy).Where(m => System.Text.RegularExpressions.Regex.IsMatch(m.Name, "Remove|Delete|Clear|Unregister|Destroy|Fire|Release|Retire")).Select(m => (m.IsStatic ? "static " : "") + m.DeclaringType.Name + "." + m.Name + "(" + string.Join(",", m.GetParameters().Select(x => x.ParameterType.Name)) + ")").Distinct().Take(25);
                     Plugin.I.Log.LogInfo("growthv2: probe " + tn + " : " + string.Join(" > ", chain) + " | " + string.Join("; ", ms));
@@ -359,7 +369,7 @@ namespace EM26GrowthV2
             {
                 if (!Sw("staff_prune")) return; int d = (int)(today - new DateTime(2000, 1, 1)).TotalDays; if (firstTickDay == int.MinValue) firstTickDay = d;
                 if (today.Month != 1 || today.Day > 7 || today.Year == lastPruneYear || d - firstTickDay < 300) return; lastPruneYear = today.Year; LoadSlot();
-                var dst = AccessTools.TypeByName("DataStaffs"); var gl = AccessTools.Method(dst, "GetListByRole"); var rt = gl.GetParameters()[0].ParameterType;
+                var dst = GT.Get("DataStaffs"); var gl = AccessTools.Method(dst, "GetListByRole"); var rt = gl.GetParameters()[0].ParameterType;
                 var all = new List<object>(); foreach (var nm in Enum.GetNames(rt)) { var lst = gl.Invoke(null, new object[] { Enum.Parse(rt, nm) }); if (lst == null) continue; int n = Convert.ToInt32(lst.GetType().GetProperty("Count").GetValue(lst)); var gi = lst.GetType().GetMethod("get_Item"); for (int i = 0; i < n; i++) all.Add(gi.Invoke(lst, new object[] { i })); }
                 var employed = new List<float>(); var free = new List<(string id, float r, object o)>();
                 foreach (var o in all) { string id = Convert.ToString(o.GetType().GetProperty("Id").GetValue(o)); string tm = Convert.ToString(o.GetType().GetProperty("TeamId")?.GetValue(o)); float r = Ctx.Num(o, "Rating"); if (float.IsNaN(r)) continue;
@@ -388,7 +398,7 @@ namespace EM26GrowthV2
         static void Save() { try { File.WriteAllText(F, lastKey + " " + convYear + " " + convCount); } catch { } }
         static void RaiseCap()
         {
-            if (capSet) return; try { var t = AccessTools.TypeByName("PlayerGeneration"); var inst = t.GetProperty("Instance").GetValue(null); if (inst == null) return;
+            if (capSet) return; try { var t = GT.Get("PlayerGeneration"); var inst = t.GetProperty("Instance").GetValue(null); if (inst == null) return;
                   var pr = t.GetProperty("MaxBirthsPerDay"); pr.SetValue(inst, Convert.ChangeType((int)Th.G("gen_max_day"), pr.PropertyType)); capSet = true; Plugin.I.Log.LogInfo("growthv2: MaxBirthsPerDay raised to " + (int)Th.G("gen_max_day")); } catch { }
         }
         public static void BirthsPost(ref int __result)
@@ -495,7 +505,7 @@ namespace EM26GrowthV2
         static readonly Dictionary<string, KeyValuePair<int, float>> StaffQ = new Dictionary<string, KeyValuePair<int, float>>(); static int mentLogged;
         static object StaffOf(string roleName, string team)
         {
-            var ds = AccessTools.TypeByName("DataStaffs"); var m = AccessTools.Method(ds, "GetByRoleAndTeam"); var rt = m.GetParameters()[0].ParameterType;
+            var ds = GT.Get("DataStaffs"); var m = AccessTools.Method(ds, "GetByRoleAndTeam"); var rt = m.GetParameters()[0].ParameterType;
             var nm = Enum.GetNames(rt).FirstOrDefault(n => n.IndexOf(roleName, StringComparison.OrdinalIgnoreCase) >= 0); if (nm == null) return null;
             return m.Invoke(null, new object[] { Enum.Parse(rt, nm), team });
         }

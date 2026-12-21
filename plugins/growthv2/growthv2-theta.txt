@@ -61,8 +61,8 @@ gen_seasons=4
 gen_per_year=550
 gen_max_day=400
 staff_gate=1
-staff_ap_lo=7
-staff_ap_hi=14
+staff_ap_lo=6.5
+staff_ap_hi=12
 staff_conv_max=250
 prime_events_t3=2
 
