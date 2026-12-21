@@ -16,12 +16,13 @@ namespace EM26GrowthV2
     [BepInPlugin("local.em26.growthv2", "EM26 Growth V2", "0.3.0")]
     public class Plugin : BasePlugin
     {
-        public static Plugin I; public static ConfigEntry<bool> Apply, UseTranspilers, UseArcPatch, UseProd; public static ConfigEntry<float> WPlay, WCoach, WEnv, AmbW;
+        public static Plugin I; public static ConfigEntry<bool> Apply, UseTranspilers, UseArcPatch, UseProd; public static ConfigEntry<int> Stage; public static ConfigEntry<float> WPlay, WCoach, WEnv, AmbW;
         public static string StateDir;
         public override void Load()
         {
             I = this;
             Apply = Config.Bind("General", "Apply", false, "false = shadow mode (log only); true = change the arcs");
+            Stage = Config.Bind("Safety", "Stage", 4, "bisect aid: 0 = nothing patched, 1 = +Step hook, 2 = +Draw hook, 3 = +Target hook, 4 = +constant rewrites");
             UseTranspilers = Config.Bind("Safety", "Transpilers", true, "patch hard-coded constants inside the mod (Own/Target/Step)");
             UseArcPatch = Config.Bind("Safety", "ArcPatch", true, "re-draw career arcs (Draw/Target/Step hooks)");
             UseProd = Config.Bind("Safety", "Productivity", true, "replace the noisy determination multiplier");
@@ -42,8 +43,9 @@ namespace EM26GrowthV2
         }
         public static void PatchAll(Harmony h)
         {
-            if (UseArcPatch.Value) { Patch(h, Core.Growth, "Step", nameof(P.StepPre), null); Patch(h, Core.Path, "Draw", null, nameof(P.DrawPost)); Patch(h, Core.Path, "Target", nameof(P.TargetPre), null); }
-            Tx.Apply(h);
+            int st = Stage.Value; I.Log.LogInfo("growthv2: stage " + st);
+            if (UseArcPatch.Value) { if (st >= 1) Patch(h, Core.Growth, "Step", nameof(P.StepPre), null); if (st >= 2) Patch(h, Core.Path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) Patch(h, Core.Path, "Target", nameof(P.TargetPre), null); }
+            if (st >= 4) Tx.Apply(h);
         }
         static void Patch(Harmony h, Type t, string name, string pre, string post)
         {

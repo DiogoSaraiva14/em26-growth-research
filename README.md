@@ -44,9 +44,21 @@ Driver ordering after tuning (low vs high input, stars/yr): playing time **+0.13
 - `export/` export scripts and the small result files
 - `plugins/` BepInEx plugins: `growthv2` (the patch), `settings-dump`, `click-logger`
 - `tools/overnight_runner.py` the unattended runner
-- `docs/` design draft and roadmap
+- `docs/` design draft, roadmap, robustness report, crash investigation
+
+## Live testing
+The patch was installed on a fresh career (day one, so every arc is drawn by the patched rules). First 500 arcs, shapes the mod would draw vs what the plugin draws: steady 158 -> 151, riser 78 -> 171, fader 256 -> 166, late 8 -> 12, matching the offline model. A 2-year unattended run (snapshot every 28 game days) is the acceptance test; results go in `docs/`. A crash that looked like the plugin's fault turned out to be a third-party mod: see `docs/crash-investigation.md`.
+
+## Requirements
+Python 3.11+ with `numpy pandas dnfile dncil minidump` (`pip install -r requirements.txt`); .NET 8 SDK to build the plugin; BepInEx 6 (IL2CPP) in the game folder.
+
+## Reproduce
+1. Run the game with the Driver enabled and `tools/overnight_runner*.py` to simulate and snapshot a career.
+2. `export/export.py` and `export/export_snap.py` flatten the save files to CSV (not included).
+3. `analysis/an.py ... pt.py ... st2.py` reproduce the findings; `analysis/arcvec.py`, `tune.py`, `validate.py`, `robust.py` run the simulator, tuning and robustness batches; `analysis/compare.py` compares a live run to the sims.
+4. Build the plugin: `dotnet build plugins/growthv2 -c Release`, copy the DLL plus `growthv2-theta.txt` and `growthv2-shape-table.tsv` into `BepInEx/plugins/EM26.GrowthV2/`. Safety switches (`Stage`, `Transpilers`, `ArcPatch`, `Productivity`, `Apply`) are in the generated BepInEx config.
 
 ## Status and caveats
 - Offline model validated against the real game's age curve (replica is 0.04-0.09 stars optimistic, so results use a bias correction).
-- Plugin compiled and its patch patterns checked statically against the mod's IL; **not yet run live**. Live-only unknowns: argument positions of patched methods, real competition-results ledger, ambition persistence/UI.
+- Plugin runs live without errors; the constant rewrites are checked statically against the mod's IL. Still open: a live competition-results ledger (environment term uses a club-rank proxy), ambition persistence/UI, and the newgen/staff work (roadmap phases 4-5).
 - Scripts contain machine-specific paths (`C:/Users/USER/...`, `D:/Games/...`); adjust before running. Data tables are not included (they derive from the game).
