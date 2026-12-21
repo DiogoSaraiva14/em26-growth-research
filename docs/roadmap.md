@@ -197,3 +197,13 @@ Mean change in stars per year by age band (<=17 / 17-19 / 19-21 / 21-24 / 24-27 
 ## 14. Runaway ceiling found (Ro1f, 2026-12-21)
 In the mixture-patch career Ro1f (Swedish rifler, 21.4, Skill 12, 3.04 stars, potential 3.27) became 4.08 stars (potential 4.08) after one year and 4.99 stars (potential 4.99, ten attributes at 20, club EYEBALLERS -> GL -> Aurora) after two. In both unpatched careers he stays at 3.0-3.2 stars with potential 3.24-3.37. The patch raised his gain, but the jump in *potential* is the mod's dynamic ceiling (`Growth.PotOf` = drawn potential + shift, moved by club level and performance): better rating -> bigger club -> higher ceiling -> more rating. Elite counts show the same thing (>=4.5 stars: 11 -> 34 in two years vs 13 unpatched).
 Fix prepared (plugin v0.6, not yet installed): `PotOf` postfix caps potential at drawn potential + `pot_shift_cap` (2.0 rating units = 0.5 stars) and V2 riser gains are clamped (`logg_max` -0.35, so one arc adds at most ~0.7 stars). Together with the elite damping this should stop low-potential players from becoming world-class.
+
+## 15. Prime system (plugin v0.7, installed, untested live)
+Spec (agreed): a player earns a temporary potential boost ("prime") when his tournament rating is >= a threshold in 3 separate events of one tier group within a calendar year, and he carried his team (>= +0.10 above his team's mean rating in that event; >= 6 maps per event). Max 2 primes per player, ever; a prime never stacks, a stronger active one blocks a weaker.
+| Group (tier) | Rating | Bonus | Length | Triggers/yr in the unpatched K1ck world |
+|---|---|---|---|---|
+| elite (0-2, majors included) | >= 1.23 | +0.50 stars | 3y if avg >= 1.32, 2y if >= 1.27, else 1y | 31-37 |
+| tier 3 | >= 1.32 | +0.25 | 2y if avg >= 1.38, else 1y | ~40 |
+| tier 4 | >= 1.36 | +0.10 | 1y | ~30-50 |
+Implementation: rating rebuilt per map from the game's `MapRecord` through a Harmony hook on `FormEngine.UpdateFormAfterMap(player, record, bool)`; tournament found with `DataTournaments.TryGetTeamActiveTournament`; events are closed after 10 idle days; primes stored per slot in `emskin/growthv2-primes-<slot>.tsv`; `PotOf` raises potential to drawn + bonus while the prime is active; granting removes the player's arc so the next step draws a fresh (forced riser) arc. Permanent potential drift is capped at 0.5 stars (`pot_shift_cap`). Role fit (best-role check) is not implemented yet: the carry test stands in for it.
+Unverified live: that the hook fires, that `Tier` has the values 0-4 (the log prints "ledger sees tier value ..." for each event), and the `_paths` removal. Switch: config `Primes`.

@@ -39,3 +39,14 @@ elite_damp=1.0
 # anti-runaway (Ro1f: 3.04 -> 4.99 stars in 2 years, potential 3.27 -> 4.99)
 pot_shift_cap=2.00000
 logg_max=-0.35000
+# primes: rating thresholds per tier group, carry over team mean, events needed, bonus (stars), max per player
+prime_thr_elite=1.23
+prime_thr_t3=1.32
+prime_thr_t4=1.36
+prime_carry=0.10
+prime_events=3
+prime_min_maps=6
+prime_bonus_elite=0.50
+prime_bonus_t3=0.25
+prime_bonus_t4=0.10
+max_primes=2

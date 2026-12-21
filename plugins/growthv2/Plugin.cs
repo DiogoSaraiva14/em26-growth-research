@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Globalization;
 using System.Reflection;
@@ -16,7 +17,7 @@ namespace EM26GrowthV2
     [BepInPlugin("local.em26.growthv2", "EM26 Growth V2", "0.3.0")]
     public class Plugin : BasePlugin
     {
-        public static Plugin I; public static ConfigEntry<bool> Apply, UseTranspilers, UseArcPatch, UseProd; public static ConfigEntry<int> Stage; public static ConfigEntry<float> WPlay, WCoach, WEnv, AmbW;
+        public static Plugin I; public static ConfigEntry<bool> Apply, UseTranspilers, UseArcPatch, UseProd, UsePrimes; public static ConfigEntry<int> Stage; public static ConfigEntry<float> WPlay, WCoach, WEnv, AmbW;
         public static string StateDir;
         public override void Load()
         {
@@ -25,6 +26,7 @@ namespace EM26GrowthV2
             Stage = Config.Bind("Safety", "Stage", 4, "bisect aid: 0 = nothing patched, 1 = +Step hook, 2 = +Draw hook, 3 = +Target hook, 4 = +constant rewrites");
             UseTranspilers = Config.Bind("Safety", "Transpilers", true, "patch hard-coded constants inside the mod (Own/Target/Step)");
             UseArcPatch = Config.Bind("Safety", "ArcPatch", true, "re-draw career arcs (Draw/Target/Step hooks)");
+            UsePrimes = Config.Bind("Safety", "Primes", true, "earned potential boosts (needs the per-map hook)");
             UseProd = Config.Bind("Safety", "Productivity", true, "replace the noisy determination multiplier");
             WPlay = Config.Bind("Weights", "PlayingTime", 0.45f, "Q weight of playing time");
             WCoach = Config.Bind("Weights", "Coaching", 0.30f, "Q weight of coaching");
@@ -45,7 +47,18 @@ namespace EM26GrowthV2
         {
             int st = Stage.Value; I.Log.LogInfo("growthv2: stage " + st);
             if (UseArcPatch.Value) { if (st >= 1) Patch(h, growth, "Step", nameof(P.StepPre), null); if (st >= 2) Patch(h, path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) { Patch(h, path, "Target", nameof(P.TargetPre), null); Patch(h, growth, "PotOf", null, nameof(P.PotOfPost)); } }
+            if (UsePrimes.Value && st >= 3) InstallLedger(h);
             if (st >= 4) Tx.Apply(h, growth, path);
+        }
+        static void InstallLedger(Harmony h)
+        {
+            try
+            {
+                var fe = AccessTools.TypeByName("FormEngine"); var m = fe?.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic).FirstOrDefault(x => x.Name == "UpdateFormAfterMap" && x.GetParameters().Length == 3);
+                if (m == null) { I.Log.LogWarning("growthv2: FormEngine.UpdateFormAfterMap(player, record, bool) not found - primes off"); return; }
+                h.Patch(m, null, new HarmonyMethod(typeof(Ledger).GetMethod(nameof(Ledger.AfterMapPost)))); I.Log.LogInfo("growthv2: prime ledger hooked on " + m.DeclaringType.Name + "." + m.Name);
+            }
+            catch (Exception e) { I.Log.LogWarning("growthv2: ledger hook failed - " + e.Message); }
         }
         static void Patch(Harmony h, Type t, string name, string pre, string post)
         {
@@ -166,6 +179,109 @@ namespace EM26GrowthV2
         }
     }
 
+
+    // ---- Prime system: temporary, earned potential boost (max 2 per player, ever) -------------------------------------------
+    // A player earns a prime when his tournament rating (HLTV-2.0-style, rebuilt from the per-map records) is >= a threshold in 3 separate
+    // events of the same tier group within one calendar year, and he carried his team (rating >= team mean + carry). Bonus and length depend on the group.
+    public static class Primes
+    {
+        public class Prime { public string Id, Nick, Group; public float Bonus; public int Start, End; }
+        static readonly Dictionary<string, List<Prime>> By = new Dictionary<string, List<Prime>>(); static string path; static int loadedSlot = -1;
+        static int DayNo(DateTime d) { try { return Convert.ToInt32(AccessTools.Method(Core.Growth, "DayNo").Invoke(null, new object[] { d })); } catch { return (int)(d - new DateTime(2000, 1, 1)).TotalDays; } }
+        static DateTime cd; static int cdn; public static int Today { get { var d = (Ctx.Day == default ? DateTime.Today : Ctx.Day).Date; if (d != cd) { cdn = DayNo(d); cd = d; } return cdn; } }
+        static void EnsureLoaded()
+        {
+            int slot = -1; try { slot = Convert.ToInt32(AccessTools.Method(Core.Growth, "Slot").Invoke(null, null)); } catch { }
+            if (slot == loadedSlot) return; lock (By)
+            {
+                loadedSlot = slot; By.Clear(); path = Path.Combine(Plugin.StateDir, "growthv2-primes-" + slot + ".tsv");
+                if (File.Exists(path)) foreach (var l in File.ReadAllLines(path)) { var f = l.Split('\t'); if (f.Length < 7) continue; Add(new Prime { Id = f[0], Nick = f[1], Group = f[2], Bonus = P.F(f[3]), Start = int.Parse(f[4]), End = int.Parse(f[5]) }); }
+                Plugin.I.Log.LogInfo("growthv2: primes - slot " + slot + ", " + By.Count + " players with primes loaded");
+            }
+        }
+        static void Add(Prime p) { if (!By.TryGetValue(p.Id, out var l)) By[p.Id] = l = new List<Prime>(); l.Add(p); }
+        public static float ActiveBonus(string id, int day) { EnsureLoaded(); lock (By) { if (!By.TryGetValue(id, out var l)) return 0f; float b = 0f; foreach (var p in l) if (day >= p.Start && day < p.End && p.Bonus > b) b = p.Bonus; return b; } }
+        public static bool TryGrant(string id, string nick, string group, float bonus, int years, int day)
+        {
+            EnsureLoaded(); lock (By)
+            {
+                By.TryGetValue(id, out var l); int n = l == null ? 0 : l.Count; if (n >= (int)(Th.Has("max_primes") ? Th.G("max_primes") : 2f)) return false;
+                if (ActiveBonusLocked(l, day) >= bonus) return false;
+                Add(new Prime { Id = id, Nick = nick, Group = group, Bonus = bonus, Start = day, End = day + 365 * years });
+                var sb = new System.Text.StringBuilder(); foreach (var kv in By) foreach (var p in kv.Value) sb.Append(p.Id).Append('\t').Append(p.Nick).Append('\t').Append(p.Group).Append('\t').Append(p.Bonus.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(p.Start).Append('\t').Append(p.End).Append("\t-\n");
+                try { File.WriteAllText(path, sb.ToString()); } catch { }
+                return true;
+            }
+        }
+        static float ActiveBonusLocked(List<Prime> l, int day) { float b = 0f; if (l != null) foreach (var p in l) if (day >= p.Start && day < p.End && p.Bonus > b) b = p.Bonus; return b; }
+    }
+
+    public static class Ledger
+    {
+        class Acc { public string Tour, Team, Id, Nick; public int Tier; public DateTime Last; public int Maps, Rounds, K, D, A, Dmg, Kast; public bool Done; public float Rating; }
+        static readonly Dictionary<string, Acc> A = new Dictionary<string, Acc>(); static readonly Dictionary<string, List<float>> Qual = new Dictionary<string, List<float>>();
+        static readonly HashSet<string> SeenTier = new HashSet<string>(); static int lastEval = int.MinValue; public static int Granted;
+        static object Prop(object o, string n) { try { return o?.GetType().GetProperty(n)?.GetValue(o); } catch { return null; } }
+        static int I(object o) { try { return Convert.ToInt32(o); } catch { return 0; } }
+        public static void AfterMapPost(object __0, object __1)
+        {
+            try
+            {
+                if (!Plugin.Apply.Value || !Plugin.UsePrimes.Value || __0 == null || __1 == null) return;
+                string id = Convert.ToString(Prop(__0, "Id")), nick = Convert.ToString(Prop(__0, "Nick")), team = Convert.ToString(Prop(__0, "TeamId")); if (string.IsNullOrEmpty(team)) return;
+                var tdb = AccessTools.TypeByName("DataTournaments"); var m = AccessTools.Method(tdb, "TryGetTeamActiveTournament"); if (m == null) return;
+                var args = new object[] { team, null }; if (!(bool)m.Invoke(null, args) || args[1] == null) return;
+                object t = args[1]; string tid = Convert.ToString(Prop(t, "Id")), tname = Convert.ToString(Prop(t, "Name")); int tier = I(Prop(t, "Tier"));
+                if (SeenTier.Add(tier + "|" + tname.Split(' ')[0])) Plugin.I.Log.LogInfo("growthv2: ledger sees tier value " + tier + " for '" + tname + "'");
+                var rr = Prop(__1, "RoundResults"); int rounds = I(rr?.GetType().GetProperty("Count")?.GetValue(rr)); if (rounds <= 0) return;
+                string key = tid + "|" + id; lock (A)
+                {
+                    if (!A.TryGetValue(key, out var a)) A[key] = a = new Acc { Tour = tid, Team = team, Id = id, Nick = nick, Tier = tier };
+                    a.Maps++; a.Rounds += rounds; a.K += I(Prop(__1, "Kills")); a.D += I(Prop(__1, "Deaths")); a.A += I(Prop(__1, "Assists")); a.Dmg += I(Prop(__1, "Damage")); a.Kast += I(Prop(__1, "KASTCount")); a.Last = Ctx.Day;
+                }
+            }
+            catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: ledger map - " + e.Message); }
+        }
+        static float Rate(Acc a) { float r = a.Rounds; float kpr = a.K / r, dpr = a.D / r, apr = a.A / r, imp = 2.13f * kpr + 0.42f * apr - 0.41f; return 0.0073f * 100f * a.Kast / r + 0.3591f * kpr - 0.5329f * dpr + 0.2372f * imp + 0.0032f * a.Dmg / r + 0.1587f; }
+        static string GroupOf(int tier) { tier -= (int)(Th.Has("prime_tier_offset") ? Th.G("prime_tier_offset") : 0f); return tier <= 2 ? "elite" : tier == 3 ? "t3" : "t4"; }
+        // called once per game day (from StepPre): finish events idle for 10+ days, then test the 3-events rule for the players involved
+        public static void Evaluate(DateTime today, int day)
+        {
+            if (day == lastEval || !Plugin.UsePrimes.Value || !Plugin.Apply.Value) return; lastEval = day;
+            try
+            {
+                float minMaps = Th.Has("prime_min_maps") ? Th.G("prime_min_maps") : 6f, carry = Th.Has("prime_carry") ? Th.G("prime_carry") : 0.10f; int need = (int)(Th.Has("prime_events") ? Th.G("prime_events") : 3f);
+                lock (A)
+                {
+                    var done = new List<Acc>(); foreach (var a in A.Values) if (!a.Done && (today - a.Last).TotalDays >= 10) { a.Done = true; a.Rating = a.Maps >= minMaps ? Rate(a) : 0f; done.Add(a); }
+                    if (done.Count == 0) return;
+                    foreach (var g in done.GroupBy(x => x.Tour + "|" + x.Team))
+                    {
+                        var list = g.Where(x => x.Rating > 0).ToList(); if (list.Count == 0) continue; float mean = list.Average(x => x.Rating);
+                        foreach (var a in list)
+                        {
+                            string grp = GroupOf(a.Tier); float thr = grp == "elite" ? (Th.Has("prime_thr_elite") ? Th.G("prime_thr_elite") : 1.23f) : grp == "t3" ? (Th.Has("prime_thr_t3") ? Th.G("prime_thr_t3") : 1.32f) : (Th.Has("prime_thr_t4") ? Th.G("prime_thr_t4") : 1.36f);
+                            if (a.Rating < thr || a.Rating - mean < carry) continue;
+                            string qk = a.Id + "|" + a.Last.Year + "|" + grp; if (!Qual.TryGetValue(qk, out var q)) Qual[qk] = q = new List<float>(); q.Add(a.Rating);
+                            if (q.Count < need) continue;
+                            float avg = q.Average(); float bonus; int years;
+                            if (grp == "elite") { bonus = Th.Has("prime_bonus_elite") ? Th.G("prime_bonus_elite") : 0.5f; years = avg >= 1.32f ? 3 : avg >= 1.27f ? 2 : 1; }
+                            else if (grp == "t3") { bonus = Th.Has("prime_bonus_t3") ? Th.G("prime_bonus_t3") : 0.25f; years = avg >= 1.38f ? 2 : 1; }
+                            else { bonus = Th.Has("prime_bonus_t4") ? Th.G("prime_bonus_t4") : 0.10f; years = 1; }
+                            if (Primes.TryGrant(a.Id, a.Nick, grp, bonus, years, day))
+                            {
+                                Granted++; q.Clear(); Plugin.I.Log.LogInfo("growthv2: PRIME " + a.Nick + " (" + grp + ", +" + bonus.ToString("0.00") + " stars, " + years + "y, avg rating " + avg.ToString("0.00") + ")");
+                                try { var paths = AccessTools.Field(Core.Path, "_paths").GetValue(null); lock (paths) { paths.GetType().GetMethod("Remove", new[] { typeof(string) })?.Invoke(paths, new object[] { a.Id }); } } catch { }   // next weekly step draws a fresh arc (forced riser, see DrawPost)
+                            }
+                        }
+                    }
+                    var old = A.Where(kv => kv.Value.Done && (today - kv.Value.Last).TotalDays > 400).Select(kv => kv.Key).ToList(); foreach (var k in old) A.Remove(k);
+                }
+            }
+            catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: ledger eval - " + e.Message); }
+        }
+    }
+
     public static class Shape
     {
         static float[,][] T = new float[6, 4][];
@@ -190,10 +306,11 @@ namespace EM26GrowthV2
                 if (!Plugin.Apply.Value || !Th.Has("pot_shift_cap") || pl == null) return;
                 float drawn = Convert.ToSingle(pl.GetType().GetField("PotDrawn").GetValue(pl)); if (drawn < 0f) return;
                 float cap = drawn + Th.G("pot_shift_cap"); if (__result > cap) __result = cap;
+                float pb = Primes.ActiveBonus(id, Primes.Today); if (pb > 0f) __result = Math.Min(20f, Math.Max(__result, drawn + pb * 4f));
             }
             catch { }
         }
-        public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; }
+        public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; Ledger.Evaluate(today, Primes.Today); }
 
         // Ambition: deterministic from the player id, nudged by Productivity/Loyalty; stored/displayed via AmbitionLabel
         public static float Ambition(string id, float prod, float loy)
@@ -263,10 +380,11 @@ namespace EM26GrowthV2
                 Ctx.Counter++; Ctx.ShapeBefore[old] = (Ctx.ShapeBefore.TryGetValue(old, out var a) ? a : 0) + 1; Ctx.ShapeAfter[newShape] = (Ctx.ShapeAfter.TryGetValue(newShape, out var b) ? b : 0) + 1;
                 if (Ctx.Counter % 500 == 0) Plugin.I.Log.LogInfo("growthv2: " + Ctx.Counter + " arcs drawn; shapes (mod) " + Fmt(Ctx.ShapeBefore) + " -> v2 " + Fmt(Ctx.ShapeAfter));
                 if (!Plugin.Apply.Value) return;
+                bool primed = Primes.ActiveBonus(id, Primes.Today) > 0f; if (primed) newShape = 1;
                 // strength mixture: only a share s of arcs (by age band, damped for stars >= 3.3) get the V2 arc; the rest keep the mod's own arc
                 float sBand = Th.Has("s_" + ab) ? Th.G("s_" + ab) : 1f; float eFrom = Th.Has("elite_from") ? Th.G("elite_from") : 3.3f, eTo = Th.Has("elite_to") ? Th.G("elite_to") : 4.5f, eDamp = Th.Has("elite_damp") ? Th.G("elite_damp") : 0.8f; float damp = 1f - eDamp * Clamp((stars - eFrom) / Math.Max(0.05f, eTo - eFrom), 0f, 1f); float sEff = sBand * damp;
                 uint h2 = 2166136261; foreach (char c in id + "|mix|" + Ctx.Counter) { h2 ^= c; h2 *= 16777619; } float u2 = ((h2 >> 8) & 0xFFFFFF) / 16777215f;
-                lock (V2Arcs) { if (u2 >= sEff) { V2Arcs.Remove(id); return; } V2Arcs.Add(id); }
+                lock (V2Arcs) { if (!primed && u2 >= sEff) { V2Arcs.Remove(id); return; } V2Arcs.Add(id); }
                 fShape.SetValue(__result, Convert.ChangeType(newShape, fShape.FieldType));
                 SetF(rt, __result, "LogG", f => Math.Min(f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00), Th.Has("logg_max") ? Th.G("logg_max") : 9f));
                 SetF(rt, __result, "A", f => Math.Max(f, Th.G("A_min") + Th.G("A_amb") * (amb - 0.5f)));
