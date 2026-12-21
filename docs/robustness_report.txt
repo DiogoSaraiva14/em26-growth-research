@@ -1,0 +1,51 @@
+## 1. long horizon (20 years, 30 seeds): inflation / stability
+      mean_st  top50  top50_age  mean_age
+year                                     
+0        2.27   4.40      23.83     22.94
+1        2.36   4.67      23.40     23.03
+2        2.39   4.71      24.02     23.06
+4        2.42   4.69      25.26     23.08
+6        2.41   4.61      26.16     23.05
+8        2.39   4.50      26.49     23.05
+10       2.35   4.37      26.10     23.11
+12       2.33   4.28      24.61     23.12
+15       2.31   4.22      23.75     23.09
+18       2.31   4.21      23.54     23.07
+20       2.30   4.21      23.59     23.07
+baseline 20y mean_st/top50: {'mean_st': [2.27, 2.15, 2.13, 2.13, 2.13], 'top50': [4.4, 4.47, 4.48, 4.47, 4.49]}
+
+## 2. parameter sensitivity: each parameter +-25%, change in the 21-24 and 24-27 bands, top50 drift, mean-stars drift
+     param    x  d<=17  d19-21  d21-24  d24-27  top50   mean  impact
+        q0 1.25 -0.064  -0.029  -0.028  -0.019 -0.123 -0.144   0.407
+        q0 0.75  0.079   0.028   0.027   0.019  0.110  0.133   0.396
+ young_lim 0.75 -0.004  -0.011  -0.030  -0.022 -0.091 -0.049   0.207
+   cap_pot 0.75 -0.021  -0.010  -0.008  -0.006 -0.103 -0.054   0.202
+   cap_pot 1.25  0.017   0.010   0.008   0.005  0.097  0.043   0.180
+age2_start 0.75 -0.000   0.000   0.000  -0.037 -0.050 -0.042   0.129
+     A_min 0.75  0.001   0.002  -0.006  -0.027 -0.023 -0.024   0.083
+    qshift 0.75 -0.010  -0.005  -0.003  -0.002 -0.034 -0.018   0.072
+    ev_ach 1.25 -0.010  -0.003  -0.002  -0.003 -0.015 -0.020   0.053
+    q_gain 1.25  0.003   0.004   0.005   0.003  0.026  0.011   0.052
+    q_gain 0.75 -0.003  -0.003  -0.005  -0.003 -0.017 -0.014   0.045
+    qshift 1.25  0.012   0.004   0.005   0.003  0.001  0.018   0.043
+   fader_k 1.25 -0.003  -0.002   0.000   0.000  0.019 -0.014   0.038
+    ev_ach 0.75  0.005   0.004   0.003   0.001  0.005  0.018   0.036
+max |impact| over all: 0.407  (a robust model has no single parameter moving a band by more than ~0.05)
+
+## 3. different starting worlds (resampled populations)
+older (+2y)              bands [nan, 0.082, 0.013, -0.031, -0.061, -0.201]  top50 4.40->4.22 mean_st 2.27->2.23
+younger (-2y, floor 15)  bands [0.222, 0.111, 0.04, -0.005, -0.047, -0.183]  top50 4.40->4.79 mean_st 2.27->2.48
+weaker staff (co*0.6)    bands [0.176, 0.098, 0.009, -0.03, -0.063, -0.194]  top50 4.40->4.43 mean_st 2.27->2.31
+strong staff (co 0.9)    bands [0.302, 0.169, 0.056, 0.012, -0.032, -0.185]  top50 4.40->4.55 mean_st 2.27->2.53
+
+## 4. academy scenario: ages 16-19, best staff vs worst staff, tier-2 competition (rel 0, 90 maps/yr), 5 years
+  best staff, plays a lot        stars/yr age<=19 +0.363/+0.204   mean stars after 3y 2.88
+  best staff, benched            stars/yr age<=19 +0.157/+0.072   mean stars after 3y 2.53
+  worst staff, plays a lot       stars/yr age<=19 +0.244/+0.114   mean stars after 3y 2.63
+  avg staff, low determination   stars/yr age<=19 +0.194/+0.084   mean stars after 3y 2.55
+
+## 5. baseline (mod today) in the same academy scenarios, for contrast
+  best staff, plays a lot        stars/yr age<=19 +0.040/+0.022   mean stars after 3y 2.34
+  worst staff, plays a lot       stars/yr age<=19 +0.040/+0.022   mean stars after 3y 2.34
+
+total 23s

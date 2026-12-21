@@ -51,7 +51,7 @@ namespace EM26GrowthV2
     public static class Ctx
     {
         [ThreadStatic] public static object User; [ThreadStatic] public static DateTime Day;
-        public static int Counter, Changed; public static Dictionary<int, int> ShapeBefore = new Dictionary<int, int>(), ShapeAfter = new Dictionary<int, int>();
+        public static float QBar = 0.6f; public static int QN; public static int Counter, Changed; public static Dictionary<int, int> ShapeBefore = new Dictionary<int, int>(), ShapeAfter = new Dictionary<int, int>();
         public static float Attr(object user, int idx)
         {
             try { var a = user.GetType().GetProperty("Attributes").GetValue(user); var gv = a.GetType().GetMethod("GetValue");
@@ -210,6 +210,7 @@ namespace EM26GrowthV2
                 float head = Math.Max(0f, Pot(id, stars + 0.5f) - stars);
                 int ab = age <= 17 ? 0 : age <= 19 ? 1 : age <= 21 ? 2 : age <= 24 ? 3 : age <= 27 ? 4 : 5; int sb = stars < 1.5f ? 0 : stars < 2.5f ? 1 : stars < 3.5f ? 2 : 3;
                 var p = Shape.Get(ab, sb); float[] w; float q = qq, q00 = Th.G("q0");
+                if (Th.G("auto_q0") > 0.5f) { Ctx.QBar = Ctx.QN++ < 50 ? (Ctx.QBar * Ctx.QN + qq) / (Ctx.QN + 1f) : Ctx.QBar * 0.99f + qq * 0.01f; q00 = Ctx.QBar - Th.G("q_off"); }   // world-neutral centring: a shifted quality scale cannot inflate/deflate the game
                 if (age <= Th.G("young_lim")) w = new[] { p[0], p[1] * Exp(Th.G("riser_k") * (q - q00)) * (1f + Th.G("head_w") * head) * (1f + Th.G("young_riser_boost") * (age <= 19 ? 1f : 0f)) + Th.G("prime_riser") * (q > q00 ? 1f : 0f) * head, p[2] * Exp(-Th.G("fader_k") * (q - q00)) * Th.G("fader_young"), p[3] };
                 else { float fa = Clamp((age - Th.G("fa_start")) / Th.G("fa_scale"), Th.G("fa_floor") > 0 ? Th.G("fa_floor") : 0.05f, 0.9f); w = new[] { p[0] * (1f - fa) * 0.5f + 0.02f, p[1] * Th.G("old_riser"), fa * Exp(-1.5 * (q - q00)) + 0.02f, p[3] * Th.G("old_riser") }; }
                 float sum = w[0] + w[1] + w[2] + w[3]; uint hh = 2166136261; foreach (char c in id + "|v2|" + Ctx.Counter) { hh ^= c; hh *= 16777619; }
