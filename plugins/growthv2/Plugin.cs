@@ -31,7 +31,7 @@ namespace EM26GrowthV2
             WPlay = Config.Bind("Weights", "PlayingTime", 0.45f, "Q weight of playing time");
             WCoach = Config.Bind("Weights", "Coaching", 0.30f, "Q weight of coaching");
             WEnv = Config.Bind("Weights", "Environment", 0.25f, "Q weight of competition level");
-            AmbW = Config.Bind("Weights", "AmbitionShare", 0.4f, "share of the speed term that comes from Ambition (rest = Determination)");
+            AmbW = Config.Bind("Weights", "AmbitionShare", 0f, "share of the speed term that comes from Ambition (rest = Determination)");
             StateDir = Path.Combine(Paths.BepInExRootPath, "emskin");
             Core.H = new Harmony("local.em26.growthv2");
             var ver = Path.Combine(StateDir, "version.txt"); string v = File.Exists(ver) ? File.ReadAllText(ver).Trim() : "?";
@@ -46,17 +46,20 @@ namespace EM26GrowthV2
         public static void PatchAll(Harmony h, Type growth, Type path)
         {
             int st = Stage.Value; I.Log.LogInfo("growthv2: stage " + st);
-            if (UseArcPatch.Value) { if (st >= 1) Patch(h, growth, "Step", nameof(P.StepPre), null); if (st >= 2) Patch(h, path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) { Patch(h, path, "Target", nameof(P.TargetPre), null); Patch(h, growth, "PotOf", null, nameof(P.PotOfPost)); } }
+            if (UseArcPatch.Value) { if (st >= 1) Patch(h, growth, "Step", nameof(P.StepPre), nameof(P.StepPost)); if (st >= 2) Patch(h, path, "Draw", null, nameof(P.DrawPost)); if (st >= 3) { Patch(h, path, "Target", nameof(P.TargetPre), null); Patch(h, growth, "PotOf", null, nameof(P.PotOfPost)); } }
             if (UsePrimes.Value && st >= 3) InstallLedger(h);
+            if (st >= 3) Gen.Install(h);
             if (st >= 4) Tx.Apply(h, growth, path);
         }
+        static bool ledgerOn;
         static void InstallLedger(Harmony h)
         {
+            if (ledgerOn) return;
             try
             {
                 var fe = AccessTools.TypeByName("FormEngine"); var m = fe?.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic).FirstOrDefault(x => x.Name == "UpdateFormAfterMap" && x.GetParameters().Length == 3);
                 if (m == null) { I.Log.LogWarning("growthv2: FormEngine.UpdateFormAfterMap(player, record, bool) not found - primes off"); return; }
-                h.Patch(m, null, new HarmonyMethod(typeof(Ledger).GetMethod(nameof(Ledger.AfterMapPost)))); I.Log.LogInfo("growthv2: prime ledger hooked on " + m.DeclaringType.Name + "." + m.Name);
+                h.Patch(m, null, new HarmonyMethod(typeof(Ledger).GetMethod(nameof(Ledger.AfterMapPost)))); ledgerOn = true; I.Log.LogInfo("growthv2: prime ledger hooked on " + m.DeclaringType.Name + "." + m.Name);
             }
             catch (Exception e) { I.Log.LogWarning("growthv2: ledger hook failed - " + e.Message); }
         }
@@ -194,7 +197,7 @@ namespace EM26GrowthV2
             int slot = -1; try { slot = Convert.ToInt32(AccessTools.Method(Core.Growth, "Slot").Invoke(null, null)); } catch { }
             if (slot == loadedSlot) return; lock (By)
             {
-                loadedSlot = slot; By.Clear(); path = Path.Combine(Plugin.StateDir, "growthv2-primes-" + slot + ".tsv");
+                loadedSlot = slot; By.Clear(); Ledger.Reset(); path = Path.Combine(Plugin.StateDir, "growthv2-primes-" + slot + ".tsv");
                 if (File.Exists(path)) foreach (var l in File.ReadAllLines(path)) { var f = l.Split('\t'); if (f.Length < 7) continue; Add(new Prime { Id = f[0], Nick = f[1], Group = f[2], Bonus = P.F(f[3]), Start = int.Parse(f[4]), End = int.Parse(f[5]) }); }
                 Plugin.I.Log.LogInfo("growthv2: primes - slot " + slot + ", " + By.Count + " players with primes loaded");
             }
@@ -213,13 +216,14 @@ namespace EM26GrowthV2
                 return true;
             }
         }
+        public static List<string> Expired(int from, int to) { EnsureLoaded(); var r = new List<string>(); lock (By) foreach (var kv in By) foreach (var p in kv.Value) if (p.End > from && p.End <= to) { r.Add(kv.Key); break; } return r; }
         static float ActiveBonusLocked(List<Prime> l, int day) { float b = 0f; if (l != null) foreach (var p in l) if (day >= p.Start && day < p.End && p.Bonus > b) b = p.Bonus; return b; }
     }
 
     public static class Ledger
     {
-        class Acc { public string Tour, Team, Id, Nick; public int Tier; public DateTime Last; public int Maps, Rounds, K, D, A, Dmg, Kast; public bool Done; public float Rating; }
-        static readonly Dictionary<string, Acc> A = new Dictionary<string, Acc>(); static readonly Dictionary<string, List<float>> Qual = new Dictionary<string, List<float>>();
+        class Acc { public string Tour, Team, Id, Nick; public int Tier; public string Role; public DateTime Last; public int Maps, Rounds, K, D, A, Dmg, Kast; public bool Done; public float Rating; }
+        static readonly Dictionary<string, Acc> A = new Dictionary<string, Acc>(); static readonly Dictionary<string, List<float>> Qual = new Dictionary<string, List<float>>(); static readonly Dictionary<string, List<DateTime>> QualDay = new Dictionary<string, List<DateTime>>();
         static readonly HashSet<string> SeenTier = new HashSet<string>(); static int lastEval = int.MinValue; public static int Granted;
         static object Prop(object o, string n) { try { return o?.GetType().GetProperty(n)?.GetValue(o); } catch { return null; } }
         static int I(object o) { try { return Convert.ToInt32(o); } catch { return 0; } }
@@ -236,24 +240,37 @@ namespace EM26GrowthV2
                 var rr = Prop(__1, "RoundResults"); int rounds = I(rr?.GetType().GetProperty("Count")?.GetValue(rr)); if (rounds <= 0) return;
                 string key = tid + "|" + id; lock (A)
                 {
-                    if (!A.TryGetValue(key, out var a)) A[key] = a = new Acc { Tour = tid, Team = team, Id = id, Nick = nick, Tier = tier };
+                    if (!A.TryGetValue(key, out var a)) A[key] = a = new Acc { Tour = tid, Team = team, Id = id, Nick = nick, Tier = tier, Role = RoleOf(__0) };
                     a.Maps++; a.Rounds += rounds; a.K += I(Prop(__1, "Kills")); a.D += I(Prop(__1, "Deaths")); a.A += I(Prop(__1, "Assists")); a.Dmg += I(Prop(__1, "Damage")); a.Kast += I(Prop(__1, "KASTCount")); a.Last = Ctx.Day;
                 }
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: ledger map - " + e.Message); }
         }
+        public static void Reset() { lock (A) { A.Clear(); Qual.Clear(); QualDay.Clear(); } }
+        // role baseline: raw mean rating by role in the K1ck export (Rifler 1.087 = 0): IGL -0.031, Support -0.042, AWPer +0.022, Lurker +0.035. A player is judged against his own role.
+        static string RoleOf(object pl)
+        {
+            try { if (Convert.ToBoolean(Prop(pl, "IsIGL"))) return "igl"; string m = Convert.ToString(Prop(pl, "MainRole")), s2 = Convert.ToString(Prop(pl, "SecondaryRole"));
+                  if (m != null && m.IndexOf("AWP", StringComparison.OrdinalIgnoreCase) >= 0) return "awper"; if (s2 != null && s2.IndexOf("Lurk", StringComparison.OrdinalIgnoreCase) >= 0) return "lurker"; if (s2 != null && s2.IndexOf("Support", StringComparison.OrdinalIgnoreCase) >= 0) return "support"; }
+            catch { }
+            return "rifler";
+        }
+        // z-score inside the role, rescaled to the global distribution (1.087 +- 0.134): an IGL/Support is judged against IGLs/Supports. Means/sds: elite events, K1ck export.
+        static float RoleAdj(float rating, string r) { if (!Th.Has("role_mean_" + r)) return rating; return 1.087f + (rating - Th.G("role_mean_" + r)) / Math.Max(0.05f, Th.G("role_sd_" + r)) * 0.134f; }
         static float Rate(Acc a) { float r = a.Rounds; float kpr = a.K / r, dpr = a.D / r, apr = a.A / r, imp = 2.13f * kpr + 0.42f * apr - 0.41f; return 0.0073f * 100f * a.Kast / r + 0.3591f * kpr - 0.5329f * dpr + 0.2372f * imp + 0.0032f * a.Dmg / r + 0.1587f; }
-        static string GroupOf(int tier) { tier -= (int)(Th.Has("prime_tier_offset") ? Th.G("prime_tier_offset") : 0f); return tier <= 2 ? "elite" : tier == 3 ? "t3" : "t4"; }
+        static string GroupOf(int tier) { tier -= (int)(Th.Has("prime_tier_offset") ? Th.G("prime_tier_offset") : 0f); return tier <= 1 ? "elite" : tier == 2 ? "t3" : "t4"; }   // elite = tiers 0+1, t3 = tier 2, t4 = tiers 3+4
+        static int Season(DateTime d) { return d.Month >= 8 ? d.Year : d.Year - 1; }   // season = Aug-Jul
         // called once per game day (from StepPre): finish events idle for 10+ days, then test the 3-events rule for the players involved
         public static void Evaluate(DateTime today, int day)
         {
-            if (day == lastEval || !Plugin.UsePrimes.Value || !Plugin.Apply.Value) return; lastEval = day;
+            if (day == lastEval || !Plugin.UsePrimes.Value || !Plugin.Apply.Value) return; int prev = lastEval; lastEval = day;
+            try { if (prev != int.MinValue) foreach (var id in Primes.Expired(prev, day)) { var paths = AccessTools.Field(Core.Path, "_paths").GetValue(null); lock (paths) { paths.GetType().GetMethod("Remove", new[] { typeof(string) })?.Invoke(paths, new object[] { id }); } Plugin.I.Log.LogInfo("growthv2: prime ended for " + id + " - arc re-anchored"); } } catch { }
             try
             {
                 float minMaps = Th.Has("prime_min_maps") ? Th.G("prime_min_maps") : 6f, carry = Th.Has("prime_carry") ? Th.G("prime_carry") : 0.10f; int need = (int)(Th.Has("prime_events") ? Th.G("prime_events") : 3f);
                 lock (A)
                 {
-                    var done = new List<Acc>(); foreach (var a in A.Values) if (!a.Done && (today - a.Last).TotalDays >= 10) { a.Done = true; a.Rating = a.Maps >= minMaps ? Rate(a) : 0f; done.Add(a); }
+                    var done = new List<Acc>(); foreach (var a in A.Values) if (!a.Done && (today - a.Last).TotalDays >= 10) { a.Done = true; a.Rating = a.Maps >= minMaps ? RoleAdj(Rate(a), a.Role) : 0f; done.Add(a); }
                     if (done.Count == 0) return;
                     foreach (var g in done.GroupBy(x => x.Tour + "|" + x.Team))
                     {
@@ -262,15 +279,18 @@ namespace EM26GrowthV2
                         {
                             string grp = GroupOf(a.Tier); float thr = grp == "elite" ? (Th.Has("prime_thr_elite") ? Th.G("prime_thr_elite") : 1.23f) : grp == "t3" ? (Th.Has("prime_thr_t3") ? Th.G("prime_thr_t3") : 1.32f) : (Th.Has("prime_thr_t4") ? Th.G("prime_thr_t4") : 1.36f);
                             if (a.Rating < thr || a.Rating - mean < carry) continue;
-                            string qk = a.Id + "|" + a.Last.Year + "|" + grp; if (!Qual.TryGetValue(qk, out var q)) Qual[qk] = q = new List<float>(); q.Add(a.Rating);
-                            if (q.Count < need) continue;
+                            string qk = a.Id + "|" + grp; if (!Qual.TryGetValue(qk, out var q)) Qual[qk] = q = new List<float>(); var qd = QualDay.TryGetValue(qk, out var ql) ? ql : (QualDay[qk] = new List<DateTime>());
+                            // window: elite/low = events of the same season (Aug-Jul); tier 2 has ~2 events a year, so it needs 2 within 24 months
+                            for (int z = qd.Count - 1; z >= 0; z--) if (grp == "t3" ? (a.Last - qd[z]).TotalDays > 730 : Season(qd[z]) != Season(a.Last)) { qd.RemoveAt(z); q.RemoveAt(z); }
+                            q.Add(a.Rating); qd.Add(a.Last); int needG = grp == "t3" ? (int)(Th.Has("prime_events_t3") ? Th.G("prime_events_t3") : 2f) : need;
+                            if (q.Count < needG) continue;
                             float avg = q.Average(); float bonus; int years;
                             if (grp == "elite") { bonus = Th.Has("prime_bonus_elite") ? Th.G("prime_bonus_elite") : 0.5f; years = avg >= 1.32f ? 3 : avg >= 1.27f ? 2 : 1; }
                             else if (grp == "t3") { bonus = Th.Has("prime_bonus_t3") ? Th.G("prime_bonus_t3") : 0.25f; years = avg >= 1.38f ? 2 : 1; }
                             else { bonus = Th.Has("prime_bonus_t4") ? Th.G("prime_bonus_t4") : 0.10f; years = 1; }
                             if (Primes.TryGrant(a.Id, a.Nick, grp, bonus, years, day))
                             {
-                                Granted++; q.Clear(); Plugin.I.Log.LogInfo("growthv2: PRIME " + a.Nick + " (" + grp + ", +" + bonus.ToString("0.00") + " stars, " + years + "y, avg rating " + avg.ToString("0.00") + ")");
+                                Granted++; q.Clear(); qd.Clear(); Plugin.I.Log.LogInfo("growthv2: PRIME " + a.Nick + " (" + grp + ", +" + bonus.ToString("0.00") + " stars, " + years + "y, avg rating " + avg.ToString("0.00") + ")");
                                 try { var paths = AccessTools.Field(Core.Path, "_paths").GetValue(null); lock (paths) { paths.GetType().GetMethod("Remove", new[] { typeof(string) })?.Invoke(paths, new object[] { a.Id }); } } catch { }   // next weekly step draws a fresh arc (forced riser, see DrawPost)
                             }
                         }
@@ -280,6 +300,92 @@ namespace EM26GrowthV2
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: ledger eval - " + e.Message); }
         }
+    }
+
+
+    // ---- Newgen seasons + staff intake (game hooks, installed once; every switch is off until growthv2-theta.txt turns it on) --------
+    // The game owes births as retirements happen and hands them out daily (PlayerGeneration.ChecForCreateEvent -> RetirementRoll.TakeBirthsOwed);
+    // the mod turned that into ~1.1 births a day. Here the daily trickle becomes season intakes (FACEIT-style): gen_seasons batches a year, gen_per_year in total.
+    // RetirementRoll.RollStaffOutcome decides whether a retiring player becomes a Coach/Analyst; this gates it by aptitude and a yearly cap so the free-staff pool stops growing.
+    public static class Gen
+    {
+        static bool on, capSet; public static DateTime Last; static int lastKey = int.MinValue, pending, convYear = -1, convCount, slot = -2;
+        static string F { get { return Path.Combine(Plugin.StateDir, "growthv2-gen-" + slot + ".txt"); } }
+        public static void Install(Harmony h)
+        {
+            if (on) return; on = true;
+            try
+            {
+                var rr = AccessTools.TypeByName("RetirementRoll"); if (rr == null) { Plugin.I.Log.LogWarning("growthv2: RetirementRoll not found - gen hooks off"); return; }
+                var m = AccessTools.Method(rr, "TakeBirthsOwed"); if (m != null) h.Patch(m, null, new HarmonyMethod(typeof(Gen).GetMethod(nameof(BirthsPost))) { priority = Priority.Last });
+                var m2 = AccessTools.Method(rr, "RollStaffOutcome"); if (m2 != null) h.Patch(m2, null, new HarmonyMethod(typeof(Gen).GetMethod(nameof(StaffPost))) { priority = Priority.Last });
+                Plugin.I.Log.LogInfo("growthv2: gen hooks installed (births " + (m != null) + ", staff outcome " + (m2 != null) + ")");
+            }
+            catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: gen hooks failed - " + e.Message); }
+        }
+        static bool probed;
+        // one-off discovery for the staff pruning: what the staff container offers (base types, remove/delete/clear methods) and what a staff member exposes
+        public static void Probe()
+        {
+            if (probed) return; probed = true;
+            try
+            {
+                foreach (var tn in new[] { "DataStaffs", "DataStaff" })
+                {
+                    var t = AccessTools.TypeByName(tn); if (t == null) { Plugin.I.Log.LogInfo("growthv2: probe - " + tn + " not found"); continue; }
+                    var chain = new List<string>(); for (var b = t; b != null && chain.Count < 8; b = b.BaseType) chain.Add(b.Name);
+                    var ms = t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.FlattenHierarchy).Where(m => System.Text.RegularExpressions.Regex.IsMatch(m.Name, "Remove|Delete|Clear|Unregister|Destroy|Fire|Release|Retire")).Select(m => (m.IsStatic ? "static " : "") + m.DeclaringType.Name + "." + m.Name + "(" + string.Join(",", m.GetParameters().Select(x => x.ParameterType.Name)) + ")").Distinct().Take(25);
+                    Plugin.I.Log.LogInfo("growthv2: probe " + tn + " : " + string.Join(" > ", chain) + " | " + string.Join("; ", ms));
+                    if (tn == "DataStaff") Plugin.I.Log.LogInfo("growthv2: probe DataStaff props: " + string.Join(",", t.GetProperties().Select(x => x.Name).Take(60)));
+                }
+            }
+            catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: probe failed - " + e.Message); }
+        }
+        static bool Sw(string k) { return Plugin.Apply.Value && Th.Has(k) && Th.G(k) > 0.5f; }
+        static void LoadSlot()
+        {
+            int s = -1; try { s = Convert.ToInt32(AccessTools.Method(Core.Growth, "Slot").Invoke(null, null)); } catch { }
+            if (s == slot) return; slot = s; lastKey = int.MinValue; pending = 0; convYear = -1; convCount = 0;
+            try { if (File.Exists(F)) { var t = File.ReadAllText(F).Split(' '); lastKey = int.Parse(t[0]); convYear = int.Parse(t[1]); convCount = int.Parse(t[2]); } } catch { }
+        }
+        static void Save() { try { File.WriteAllText(F, lastKey + " " + convYear + " " + convCount); } catch { } }
+        static void RaiseCap()
+        {
+            if (capSet) return; try { var t = AccessTools.TypeByName("PlayerGeneration"); var inst = t.GetProperty("Instance").GetValue(null); if (inst == null) return;
+                  var pr = t.GetProperty("MaxBirthsPerDay"); pr.SetValue(inst, Convert.ChangeType((int)Th.G("gen_max_day"), pr.PropertyType)); capSet = true; Plugin.I.Log.LogInfo("growthv2: MaxBirthsPerDay raised to " + (int)Th.G("gen_max_day")); } catch { }
+        }
+        public static void BirthsPost(ref int __result)
+        {
+            try
+            {
+                if (!Sw("gen_on") || Last == default) return; LoadSlot();
+                int seasons = Th.Has("gen_seasons") ? Math.Max(1, (int)Th.G("gen_seasons")) : 4; int key = Last.Year * seasons + (Last.DayOfYear - 1) * seasons / 366;
+                if (lastKey == int.MinValue) { lastKey = key; Save(); }
+                else if (key > lastKey)
+                {
+                    lastKey = key; uint h = 2166136261; foreach (char c in "gen" + key) { h ^= c; h *= 16777619; } float j = 0.9f + 0.2f * (((h >> 8) & 0xFFFF) / 65535f);
+                    pending += (int)Math.Round(Th.G("gen_per_year") / seasons * j); Save(); Plugin.I.Log.LogInfo("growthv2: season intake " + key + " - " + pending + " newgens");
+                }
+                RaiseCap(); __result = pending; pending = 0;
+            }
+            catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: BirthsPost - " + e.Message); }
+        }
+        // retired players only become staff if they have the aptitude (Tactic, Leader, Teamwork) and the yearly quota is not used up
+        public static void StaffPost(object __0, ref RetirementStaffOutcome __result)
+        {
+            try
+            {
+                if (!Sw("staff_gate") || Last == default || (__result != RetirementStaffOutcome.Coach && __result != RetirementStaffOutcome.Analyst)) return; LoadSlot();
+                if (convYear != Last.Year) { convYear = Last.Year; convCount = 0; }
+                float ap = (Ctx.Attr(__0, 7) + Ctx.Attr(__0, 8) + Ctx.Attr(__0, 9)) / 3f; string id = Convert.ToString(__0.GetType().GetProperty("Id")?.GetValue(__0));
+                uint h = 2166136261; foreach (char c in id + "|staff") { h ^= c; h *= 16777619; } float u = ((h >> 8) & 0xFFFF) / 65535f;
+                float pr = Clamp01((ap - Th.G("staff_ap_lo")) / Math.Max(0.5f, Th.G("staff_ap_hi") - Th.G("staff_ap_lo")));
+                if (convCount >= (int)Th.G("staff_conv_max") || u >= pr) { __result = RetirementStaffOutcome.None; return; }
+                convCount++; Save();
+            }
+            catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: StaffPost - " + e.Message); }
+        }
+        static float Clamp01(float x) { return Math.Max(0f, Math.Min(1f, x)); }
     }
 
     public static class Shape
@@ -310,7 +416,30 @@ namespace EM26GrowthV2
             }
             catch { }
         }
-        public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; Ledger.Evaluate(today, Primes.Today); }
+
+        // CA/PA layer: PA = Plan.Pot (stars*4, held by PotOfPost). No cap on how many attributes may be 20: cheap attributes (determination, conflict, ...) cost ~no CA,
+        // and a low-CA player may have a 20 in Grenades. The only rule is CA <= PA(+prime): CA is estimated from the CA-weighted attributes (Skill excluded: derived from aim).
+        static int guardHits; static readonly int[] CaIdx = { 1, 2, 4, 5, 6, 8, 9, 15, 16, 17, 18, 19 };
+        static readonly float[] CaW = { 0.55f, 2.08f, 1.34f, 1.19f, 0.59f, 0.41f, 1.5f, 1.25f, 1.12f, 0.06f, 0.33f, 0.45f };
+        public static void StepPost(object p, DateTime today)
+        {
+            try
+            {
+                int mode = Th.Has("ca_guard") ? (int)Th.G("ca_guard") : 0; if (!Plugin.Apply.Value || mode <= 0 || p == null) return;   // 1 = log only, 2 = scale back
+                string id = Convert.ToString(p.GetType().GetProperty("Id").GetValue(p)); if (string.IsNullOrEmpty(id)) return;
+                var v = new float[20]; for (int i = 0; i < 20; i++) { v[i] = Ctx.Attr(p, i); if (float.IsNaN(v[i])) return; }
+                float ca = 61.5f; for (int k = 0; k < CaIdx.Length; k++) ca += CaW[k] * (v[CaIdx[k]] - 6f);
+                float paCa = (Pot(id, 0f) + Primes.ActiveBonus(id, Primes.Today)) * 10f;   // Pot is stars*4 -> stars = Pot/4 -> CA = 40*stars = Pot*10
+                float tol = Th.Has("ca_tol") ? Th.G("ca_tol") : 16f; if (paCa <= 0f || ca <= paCa + tol) return;
+                guardHits++; if (guardHits < 8 || guardHits % 200 == 0) Plugin.I.Log.LogInfo("growthv2: CA guard - " + id + " estCA " + ca.ToString("0") + " PA " + paCa.ToString("0") + " (hits " + guardHits + ", mode " + mode + ")");
+                if (mode < 2) return;
+                float f = Math.Max(0.85f, (paCa + tol - 61.5f) / Math.Max(1f, ca - 61.5f)); // shrink the distance above 6 of the weighted attributes, at most 15%
+                var at = p.GetType().GetProperty("Attributes").GetValue(p); var sv = at.GetType().GetMethods().First(m => m.Name == "SetValue" && m.GetParameters().Length == 4); var pt = sv.GetParameters()[0].ParameterType;
+                foreach (int i in CaIdx) if (v[i] > 6f) sv.Invoke(at, new object[] { pt.IsEnum ? Enum.ToObject(pt, i) : (object)i, 6f + (v[i] - 6f) * f, 1, 1 });
+            }
+            catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: StepPost - " + e.Message); }
+        }
+        public static void StepPre(object p, DateTime today, MethodBase __originalMethod) { Gen.Last = today; Gen.Probe(); Ctx.Asm = __originalMethod?.DeclaringType?.Assembly; Ctx.User = p; Ctx.Day = today; Ledger.Evaluate(today, Primes.Today); }
 
         // Ambition: deterministic from the player id, nudged by Productivity/Loyalty; stored/displayed via AmbitionLabel
         public static float Ambition(string id, float prod, float loy)
@@ -337,6 +466,8 @@ namespace EM26GrowthV2
             float prod = Ctx.Attr(user, 12), loy = Ctx.Attr(user, 14); det = Clamp(prod / 20f, 0f, 1f); amb = Ambition(id, prod, loy);
             try { var gt = Core.Growth; var dn = AccessTools.Method(gt, "DayNo").Invoke(null, new object[] { day });
                   mapsYr = Convert.ToSingle(AccessTools.Method(gt, "Maps90").Invoke(null, new[] { user, dn })) * 4f; } catch { }
+            // tier-5 ladder: an orgless player grinds ladder/open matches the game does not simulate -> synthetic playing time (maps a year), only if it is switched on
+            try { if (Th.Has("ladder_maps") && Th.G("ladder_maps") > 0f && string.IsNullOrEmpty(Convert.ToString(user.GetType().GetProperty("TeamId")?.GetValue(user)))) mapsYr = Math.Max(mapsYr, Th.G("ladder_maps") * (0.7f + 0.6f * det)); } catch { }
             pt = 1f - Exp(-mapsYr / 70f); co = Clamp(0.5f + 0.5f * coachQ, 0f, 1f); ev = 1f / (1f + Exp(-(job + 0.3f) / 0.6f)); return true;
         }
         static float Pot(string id, float fallback)
@@ -352,7 +483,7 @@ namespace EM26GrowthV2
                 if (!Plugin.Apply.Value) return; bool isV2; lock (V2Arcs) isV2 = V2Arcs.Contains(id); if (!isV2) return; var user = pl;
                 Inputs(user, id, 0f, 0f, today, out float pt, out float det, out float amb, out float co, out float ev, out float mapsYr);
                 float speed = 0.75f + 0.5f * ((1f - Plugin.AmbW.Value) * det + Plugin.AmbW.Value * amb);
-                float rate = (Th.G("te_base") + Th.G("te_slope") * (1f - Exp(-mapsYr / 70f))) * (0.85f + 0.3f * speed) * (1f + Th.G("te_prime") * (age > 19f && age <= 25f ? 1f : 0f));
+                float rate = (Th.G("te_base") + Th.G("te_slope") * (1f - Exp(-mapsYr / 70f))) * (0.85f + 0.3f * speed) * (1f + Th.G("te_prime") * (age > 19f && age <= 25f ? 1f : 0f)) * (1f + (Th.Has("prime_speed") && Primes.ActiveBonus(id, Primes.Today) > 0f ? Th.G("prime_speed") : 0f));
                 workClock = rate / 0.5f;
             }
             catch (Exception e) { if (Ctx.Counter++ < 5) Plugin.I.Log.LogWarning("growthv2: TargetPre - " + e.Message); }
@@ -386,7 +517,7 @@ namespace EM26GrowthV2
                 uint h2 = 2166136261; foreach (char c in id + "|mix|" + Ctx.Counter) { h2 ^= c; h2 *= 16777619; } float u2 = ((h2 >> 8) & 0xFFFFFF) / 16777215f;
                 lock (V2Arcs) { if (!primed && u2 >= sEff) { V2Arcs.Remove(id); return; } V2Arcs.Add(id); }
                 fShape.SetValue(__result, Convert.ChangeType(newShape, fShape.FieldType));
-                SetF(rt, __result, "LogG", f => Math.Min(f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00), Th.Has("logg_max") ? Th.G("logg_max") : 9f));
+                SetF(rt, __result, "LogG", f => Math.Min(f + Th.G("speed_lg") * (float)Math.Log(speed) + Th.G("q_gain") * (q - q00), (Th.Has("logg_max") ? Th.G("logg_max") : 9f) + (primed && Th.Has("prime_logg_extra") ? Th.G("prime_logg_extra") : 0f)));
                 SetF(rt, __result, "A", f => Math.Max(f, Th.G("A_min") + Th.G("A_amb") * (amb - 0.5f)));
                 if (age <= Th.G("young_lim")) SetF(rt, __result, "Sl", f => f * Th.G("sl_young"));
                 if (newShape == 1) SetF(rt, __result, "D", f => f * Th.G("d_mult"));

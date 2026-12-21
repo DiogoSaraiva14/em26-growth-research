@@ -37,12 +37,11 @@ elite_from=3.0
 elite_to=4.2
 elite_damp=1.0
 # anti-runaway (Ro1f: 3.04 -> 4.99 stars in 2 years, potential 3.27 -> 4.99)
-pot_shift_cap=2.00000
 logg_max=-0.35000
 # primes: rating thresholds per tier group, carry over team mean, events needed, bonus (stars), max per player
 prime_thr_elite=1.23
-prime_thr_t3=1.32
-prime_thr_t4=1.36
+prime_thr_t3=1.25
+prime_thr_t4=1.40
 prime_carry=0.10
 prime_events=3
 prime_min_maps=6
@@ -50,3 +49,34 @@ prime_bonus_elite=0.50
 prime_bonus_t3=0.25
 prime_bonus_t4=0.10
 max_primes=2
+
+ca_guard=1
+ca_tol=16
+prime_speed=0.5
+pot_shift_cap=1.0
+
+# newgen seasons + staff intake (off until set to 1)
+gen_on=0
+gen_seasons=4
+gen_per_year=550
+gen_max_day=400
+staff_gate=0
+staff_ap_lo=7
+staff_ap_hi=14
+staff_conv_max=250
+prime_events_t3=2
+
+# role means / sds of the elite-event rating (a player is judged inside his role)
+role_mean_igl=1.024
+role_sd_igl=0.119
+role_mean_support=1.026
+role_sd_support=0.112
+role_mean_awper=1.131
+role_sd_awper=0.140
+role_mean_lurker=1.124
+role_sd_lurker=0.124
+role_mean_rifler=1.086
+role_sd_rifler=0.121
+
+# tier-5 ladder: synthetic maps a year for orgless players (0 = off)
+ladder_maps=0
