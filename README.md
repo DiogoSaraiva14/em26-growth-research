@@ -4,6 +4,9 @@ Data-driven investigation of why player development stalls in *Esports Manager 2
 
 > Independent fan project. Not affiliated with the game's or the mod's authors. No game assets, saves or mod binaries are included; everything here is my own analysis code, notes and plugin source.
 
+## Status (v0.9.1, work in progress)
+The patch has grown from a growth-arc rewrite into development "primes" earned from tournament ratings, a current/potential ability guard, newgen and staff handling, leader mentoring and a hidden natural fitness attribute that controls decline. Multi-year unattended runs are compared against unpatched careers, and they regularly prove me wrong: v0.9 inflated the whole world within two game years because its decline guard only let attributes go up. The history of those failures and fixes is in [`docs/roadmap.md`](docs/roadmap.md). The v0.9.1 five-year run is still in progress.
+
 ## The question
 Players stop improving around age 19-20, academies don't grow talent no matter how good the staff are, and attributes decline for most of a player's career. Is that a bug, a balance choice, or a missing feature?
 
@@ -64,10 +67,13 @@ Python 3.11+ with `numpy pandas dnfile dncil minidump` (`pip install -r requirem
 ## Reproduce
 1. Run the game with the Driver enabled and `tools/overnight_runner*.py` to simulate and snapshot a career.
 2. `export/export.py` and `export/export_snap.py` flatten the save files to CSV (not included).
-3. `analysis/an.py ... pt.py ... st2.py` reproduce the findings; `analysis/arcvec.py`, `tune.py`, `validate.py`, `robust.py` run the simulator, tuning and robustness batches; `analysis/compare.py` compares a live run to the sims.
-4. Build the plugin: `dotnet build plugins/growthv2 -c Release`, copy the DLL plus `growthv2-theta.txt` and `growthv2-shape-table.tsv` into `BepInEx/plugins/EM26.GrowthV2/`. Safety switches (`Stage`, `Transpilers`, `ArcPatch`, `Productivity`, `Apply`) are in the generated BepInEx config.
+3. `analysis/an.py ... pt.py ... st2.py` reproduce the findings; `analysis/arcvec.py`, `tune.py`, `validate.py`, `robust.py` run the simulator, tuning and robustness batches; `analysis/nf_table.py` builds the local `growthv2-baseids.txt` from your own career export (not shipped, it is game data); `analysis/compare.py` compares a live run to the sims.
+4. Build the plugin: `dotnet build plugins/growthv2 -c Release`, copy the DLL plus the `growthv2-*.txt` / `.tsv` data files into `BepInEx/plugins/EM26.GrowthV2/`. Safety switches (`Stage`, `Transpilers`, `ArcPatch`, `Productivity`, `Apply`) are in the generated BepInEx config.
 
 ## Status and caveats
 - Offline model validated against the real game's age curve (replica is 0.04-0.09 stars optimistic, so results use a bias correction).
 - Plugin runs live without errors; the constant rewrites are checked statically against the mod's IL. Still open: a live competition-results ledger (environment term uses a club-rank proxy), ambition persistence/UI, and the newgen/staff work (roadmap phases 4-5).
 - Scripts contain machine-specific paths (`C:/Users/USER/...`, `D:/Games/...`); adjust before running. Data tables are not included (they derive from the game).
+
+## Licence
+My code and notes are under the [MIT licence](LICENSE). The licence does not cover *Esports Manager 2026* or the EMSkin mod, which belong to their authors; `docs/` describes the mod's behaviour as observed for interoperability. If you are one of those authors and want something removed, open an issue.

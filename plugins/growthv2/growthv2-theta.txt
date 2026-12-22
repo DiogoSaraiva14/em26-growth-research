@@ -46,8 +46,8 @@ prime_carry=0.10
 prime_events=3
 prime_min_maps=6
 prime_bonus_elite=0.50
-prime_bonus_t3=0.25
-prime_bonus_t4=0.10
+prime_bonus_t3=0.50
+prime_bonus_t4=0.35
 max_primes=2
 
 ca_guard=1
@@ -101,7 +101,7 @@ stall_lg=0.35
 redraw_move=1
 redraw_age=24
 # Leader mentoring by the best coach (Tactic) and analyst (Analysis) of the team: up to lead_ment points a year at S=1 (IGL full, others half), age <= lead_age
-lead_ment=2.5
+lead_ment=1.0
 lead_age=30
 
 old_extra_slope=0.4
@@ -111,3 +111,15 @@ staff_late=0.06
 staff_prune=1
 staff_prune_days=730
 staff_prune_max=1000
+
+# v0.9
+prime_gap_days=730
+lead_other=0.2
+# newgen potential quota: share of newgens drawn at 4.5-4.8 and at 4.0-4.5 stars (about 3 and 15 of 550 a year)
+pa_q_top=0.0055
+pa_q_high=0.027
+# high-potential youngsters (<=21, PA >= 4.0, >= kid_maps maps a year) develop faster
+kid_logg=0.5
+kid_speed=0.3
+kid_maps=25
+nf_on=1

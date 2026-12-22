@@ -1,6 +1,6 @@
 import sys,struct,datetime,collections; sys.path.insert(0,'../sim'); sys.setrecursionlimit(10000)
 import mp
-S='C:/Users/diogo/AppData/LocalLow/NeuronaGames/EsportsManager/Save/'
+S='C:/Users/USER/AppData/LocalLow/NeuronaGames/EsportsManager/Save/'
 def at(r):
     for x in r:
         if isinstance(x,list) and x and isinstance(x[0],dict): return {k:q[0][0] for k,q in x[0].items() if q and q[0]}

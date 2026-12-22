@@ -165,7 +165,7 @@ Enough data for the live patch step (shadow first, then apply on a scratch caree
 * **Competition results as environment signal.** `export/team_tournament_results.csv` (22,262 team-tournament rows from `t[16]` final standings): achievement = prestige (tournament weight/4.3) x placement factor (1st 1.0, 2nd 0.8, top4 0.6, top8 0.4, top16 0.25, else 0.1), summed per team over the growth window. Club achievement adds explanatory power to youth growth about as much as opponent strength (R2 0.173 -> 0.227 alone, 0.251 for opponent strength, 0.259 both; tier-0/1 results alone t=34), with much better spread than club rank (mean 0.65, sd 1.29). Sim environment = 0.625 x opponent-relative + 0.375 x results (`ev_ach`); environment effect rose from +0.023 to +0.045 stars/yr. **Live gap:** the plugin still uses the club-rank proxy until a results ledger reads `DataTournament.FinalList` on `Finish()` (v0.4).
 * **Deep patches** (`Tx` in `Plugin.cs`, Harmony transpilers; each constant becomes `Tx.Get(key, original)`, inert until the key is in `growthv2-theta.txt`): `GrowthPath.Own` ageing rate 0.0204, second ageing start 31, ratio 0.5, job lift 0.25, slide cap 2; `GrowthPath.Target` coach effect on tau 0.1 and gain 0.12; `Growth.Step` coach-signal centre 1.05 and width 0.1, decline pace (31, 1.3, 0.8), attribute-level decline (age 31, 0.0479, 0.00575 per week); `Growth.Productivity` replaced by a near-deterministic multiplier. Static check (`analysis/txcheck.py`) confirms every pattern matches exactly the intended IL sites: Own 5, Target 2, Step 15 (11 distinct keys). Runtime check with the real DLL was not possible outside the game (the game's Harmony build crashes under a desktop .NET runtime), so the first runtime test is the shadow run.
 * **Retune with free ageing constants (v5):** same band results as v4 (21-24 -0.016, 24-27 -0.054); the binding constraint is the fader slide, not the ageing constant. Final parameters in `export/theta_v5.json`.
-* **Portfolio repo:** `C:\Users\diogo\em26-portfolio` (local only, one commit, no game data or binaries).
+* **Portfolio repo:** `C:\Users\USER\em26-portfolio` (local only, one commit, no game data or binaries).
 
 ## 11. Robustness batch (offline, while idle)
 Full text in `design/robustness_report.txt`.
@@ -269,3 +269,12 @@ Ambition dropped (AmbitionShare default 0): speed term = Determination only.
 Unverified live: staff lookup (`DataStaffs.GetByRoleAndTeam`, role names containing "Coach"/"Analyst", `GetAttributeLevel`): the log prints "mentoring staff of <team> ... S" for the first teams.
 
 **v0.8 install (2026-12-21)**: transpiler wiring verified with txcheck (every key matches the expected number of sites; new key `old_extra_slope` = the (age-31) x 0.6 yearly loss, set to 0.4); PA compression now only applies when the player behind the call is identified; `staff_late` = 6% of retirees bypass the aptitude gate and quota (late-bloomer coaches; their attributes are not boosted yet, no staff handle); installed with `gen_on=1`, `staff_gate=1`, `ladder_maps=0`, primes off, AmbitionShare 0, retune s_3=0.45 / s_4=0.35. v0.7 backed up in `backup-v07-installed/`.
+
+## 24. v0.9 / v0.9.1: primes balance, newgen quota, natural fitness (2026-12-22)
+
+* **Primes**: no new prime within two years of the last one, at most one elite (tier 0/1) prime per career, smaller elite bonus near the top, larger tier 2 and tier 3/4 bonuses (their purpose is upsets and breakthrough moves).
+* **Leaders**: mentoring for non-IGLs reduced after the v0.8 run produced too many Leader >= 18 players.
+* **Newgens**: a small quota of high potentials, so the supply of top players does not dry up as veterans retire.
+* **Natural fitness (hidden, 1-20)**: sets the age at which aim and physical decline starts (24-29) and how fast it goes; hinted at in the scouting report.
+* **Bug in v0.9**: the decline guard reverted every daily attribute drop and kept every rise, so attributes ratcheted upwards. Two years in: mean stars 2.46 against 2.11-2.15 in the v0.8 and unpatched careers, and 98 players at 4+ stars against 40-49. Caught at the first checkpoint and the run was stopped.
+* **v0.9.1**: held-back points are repaid from later gains (capped at 2 per attribute), with a start-up self-check. A new 5-year run is in progress; no results yet.
