@@ -128,3 +128,8 @@ stall_fix=1
 cold_years=2
 # days one fast-forward runs before it stops (game default 7)
 ff_days=30
+# young players may grow this far (stars) past their drawn potential, up to this age
+young_slack=0.5
+young_slack_age=23
+# loan returns: the parent contract keeps running and the old wage comes back
+loan_fix=1

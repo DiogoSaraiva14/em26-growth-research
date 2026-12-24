@@ -40,7 +40,7 @@ namespace EM26GrowthV2
             Shape.Load(Path.Combine(dir, "growthv2-shape-table.tsv")); Apex.Load(Path.Combine(dir, "growthv2-apex.txt")); Th.Load(Path.Combine(dir, "growthv2-theta.txt"));
             AppDomain.CurrentDomain.AssemblyLoad += (s, e) => { if (e.LoadedAssembly.GetName().Name == "EMSkinCore") Core.Attach(e.LoadedAssembly); };
             System.Reflection.Assembly cur = null; foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) if (a.GetName().Name == "EMSkinCore") cur = a;
-            Stall.Hook(Core.H); Skip.Hook(Core.H);
+            Skip.Hook(Core.H); Loans.Hook(Core.H);
             if (cur != null) Core.Attach(cur); else Log.LogInfo("growthv2: core not loaded yet - waiting for it");
             Log.LogInfo("growthv2: loaded, mode = " + (Apply.Value ? "APPLY" : "SHADOW (log only)"));
         }
@@ -51,7 +51,7 @@ namespace EM26GrowthV2
             if (UsePrimes.Value && st >= 3) InstallLedger(h);
             if (st >= 3) Gen.Install(h);
             if (!Checks.Run()) Plugin.I.Log.LogError("growthv2: self-check failed");
-            SeasonCache.Hook(h, growth.Assembly);
+            SeasonCache.Hook(h, growth.Assembly); StallFix.Hook(h, growth.Assembly);
             if (st >= 3) Fit.HookReport(h, growth.Assembly);
             if (st >= 4) Tx.Apply(h, growth, path);
         }
@@ -783,7 +783,7 @@ namespace EM26GrowthV2
                 Ctx.Changed++;
                 }
                 // every arc: potential is a real limit, and natural fitness moves the start and steepness of the decline
-                if (Th.Has("room_cap") && drawn >= 0f) SetF(rt, __result, "Room", f => Math.Min(f, Math.Max(0.05f, head)));
+                if (Th.Has("room_cap") && drawn >= 0f) { float slack = Th.Has("young_slack") && age <= Th.G("young_slack_age") ? Th.G("young_slack") : 0f; float room = PaStars(pid, drawn) - stars + slack; SetF(rt, __result, "Room", f => Math.Min(f, Math.Max(0.05f, room))); }
                 if (Th.Has("nf_on") && Th.G("nf_on") > 0.5f)
                 {
                     int d = Fit.Of(Ctx.User, pid) - 10;
@@ -808,46 +808,11 @@ namespace EM26GrowthV2
         public static bool Run()
         {
             int x = 0, n = 0, days = 0; while (days < 100) { days++; n = Skip.Step(n + 1, 30, ref x); if (n >= 7) break; }
-            return days == 30 && SeasonCache.Want(3, 2f) == 2 && SeasonCache.Want(5, 2f) == 5 && SeasonCache.Want(3, 0f) == 3 && Ledger.GroupOf(2) == "elite" && Ledger.GroupOf(1) == "t2" && Ledger.GroupOf(3) == "t4"
+            return Loans.MonthsLeft(10, 2026, 1, 15, 2026, 7, 15) == 4 && Loans.MonthsLeft(10, 2026, 1, 15, 2026, 7, 14) == 5 && Loans.MonthsLeft(3, 2026, 1, 1, 2027, 1, 1) == 1
+                && days == 31 && SeasonCache.Want(3, 2f) == 2 && SeasonCache.Want(5, 2f) == 5 && SeasonCache.Want(3, 0f) == 3 && Ledger.GroupOf(2) == "elite" && Ledger.GroupOf(1) == "t2" && Ledger.GroupOf(3) == "t4"
                 && Math.Abs(P.PaCalc(5f, -1f, false, 0f, 0f, 4.3f, 0.5f, 4.7f) - 4.65f) < 0.001f && Math.Abs(P.PaCalc(3f, -1f, false, 0f, 0.5f, 4.3f, 0.5f, 4.7f) - 3.5f) < 0.001f
                 && Math.Abs(P.PaCalc(3f, 4.9f, true, 0f, 0f, 4.3f, 0.5f, 4.7f) - 4.9f) < 0.001f
 ;
-        }
-    }
-
-    // Workaround: some "GSL groups + playoffs" events sit for ~45 days with the playoffs not seated. Calling the stage processing when its
-    // first match day arrives seats them. The trigger is unknown, so every fix is logged.
-    public static class Stall
-    {
-        static int fixedN;
-        public static void Hook(Harmony h)
-        {
-            try { var m = AccessTools.Method(typeof(TournamentEngine), "CheckEvents"); h.Patch(m, null, new HarmonyMethod(typeof(Stall).GetMethod(nameof(Post))) { priority = Priority.Last }); Plugin.I.Log.LogInfo("growthv2: stalled-playoff fix hooked"); }
-            catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: stalled-playoff fix not installed - " + e.Message); }
-        }
-        public static void Post()
-        {
-            try
-            {
-                if (!Plugin.Apply.Value || !Th.Has("stall_fix") || Th.G("stall_fix") < 0.5f) return;
-                var hd = (Core.Last)?.GetType("HomeData"); if (hd == null) return; var today = (DateTime)AccessTools.Method(hd, "Today", Type.EmptyTypes).Invoke(null, null);
-                var list = DataTournaments.ActiveTournaments?.TryCast<Il2CppSystem.Collections.Generic.List<DataTournament>>(); if (list == null) return;
-                for (int i = 0; i < list.Count; i++)
-                {
-                    var t = list[i]; if (t == null || t.State != TournamentState.InProgress || !t.IsLastStage) continue;
-                    var st = t.CurrentStage; if (st == null || st.Round != 0 || st._allBuckets == null || st._allBuckets.Count == 0) continue;
-                    long first = long.MaxValue; bool any = false;
-                    for (int b = 0; b < st._allBuckets.Count; b++)
-                    {
-                        var bk = st._allBuckets[b]; first = Math.Min(first, bk.DateTime.Ticks);
-                        for (int k = 0; bk.Pairs != null && k < bk.Pairs.Count; k++) any |= bk.Pairs[k] != null && !string.IsNullOrEmpty(bk.Pairs[k].MatchId);
-                    }
-                    if (any || first > today.Date.AddDays(1).Ticks - 1) continue;
-                    t.ProcessCurrentStage();
-                    if (fixedN++ < 40) Plugin.I.Log.LogInfo("growthv2: stalled playoffs - processed " + t.Name + " (" + today.ToString("yyyy-MM-dd") + ", round now " + t.CurrentStage?.Round + ")");
-                }
-            }
-            catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: stalled-playoff fix - " + e.Message); }
         }
     }
 
@@ -896,6 +861,56 @@ namespace EM26GrowthV2
                 if (set != now) __instance._daysPassed_5__4 = set;
             }
             catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: fast-forward - " + e.Message); }
+        }
+    }
+
+    // Two faults in LoanEngine.ProcessLoanReturn: the parent contract's clock stops while the player is away, and he keeps the loan wage.
+    // The loan contract knows its start date and the months left then; the old wage is the parent club's last offer in the history.
+    public static class Loans
+    {
+        static int logged;
+        public class Before { public int Months, Wage; }
+        public static void Hook(Harmony h)
+        {
+            try
+            {
+                var m = AccessTools.Method(typeof(LoanEngine), "ProcessLoanReturn");
+                h.Patch(m, new HarmonyMethod(typeof(Loans).GetMethod(nameof(Pre))), new HarmonyMethod(typeof(Loans).GetMethod(nameof(Post))));
+                Plugin.I.Log.LogInfo("growthv2: loan return fix hooked");
+            }
+            catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: loan return fix not installed - " + e.Message); }
+        }
+        public static int MonthsLeft(int stored, int sy, int sm, int sd, int ty, int tm, int td)
+        {
+            int gone = (ty - sy) * 12 + tm - sm - (td < sd ? 1 : 0);
+            return Math.Max(1, stored - Math.Max(0, gone));
+        }
+        public static void Pre(DataUser __0, out Before __state)
+        {
+            __state = null;
+            try
+            {
+                if (!Plugin.Apply.Value || !Th.Has("loan_fix") || Th.G("loan_fix") < 0.5f) return;
+                var c = __0?.Contract; if (c == null || string.IsNullOrEmpty(c.LoanParentTeamId) || c.LoanParentMonthsRemaining < 1) return;
+                var s = c.StartDate; var t = GlobalValues.CurrentDate;
+                var b = new Before { Months = MonthsLeft(c.LoanParentMonthsRemaining, s.Year, s.Month, s.Day, t.Year, t.Month, t.Day) };
+                var h = c.History;
+                for (int i = h == null ? -1 : h.Count - 1; i >= 0; i--) { var o = h[i]; if (o != null && o.TeamInput == c.LoanParentTeamId && o.LoanDuration == 0 && o.Salary > 0) { b.Wage = o.Salary; break; } }
+                __state = b;
+            }
+            catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: loan return (read) - " + e.Message); }
+        }
+        public static void Post(DataUser __0, bool __result, Before __state)
+        {
+            if (__state == null || !__result) return;
+            try
+            {
+                var c = __0.Contract; var o = c?.CurrentOffer; if (o == null) return;
+                c.EndDate = GlobalValues.CurrentDate.Date.AddMonths(__state.Months); o.DurationMonth = __state.Months;
+                if (__state.Wage > 0) c.Salary = __state.Wage;
+                if (logged++ < 10) Plugin.I.Log.LogInfo("growthv2: loan return - " + __0.Nick + ": " + __state.Months + " months left, wage " + (__state.Wage > 0 ? __state.Wage.ToString() : "unchanged"));
+            }
+            catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: loan return (write) - " + e.Message); }
         }
     }
 }
