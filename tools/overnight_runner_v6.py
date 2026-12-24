@@ -36,6 +36,11 @@ def last_autosave_date():
     for l in reversed(tail(400)):
         m=re.search(r'autosave: saved.*game date (\d{4}-\d\d-\d\d)',l)
         if m: return m.group(1)
+def game_mem():
+    try:
+        import subprocess
+        return subprocess.run(['powershell','-NoProfile','-Command',"'{0:n1}' -f ((Get-Process EsportsManager).PrivateMemorySize64/1GB)"],capture_output=True,text=True,timeout=20).stdout.strip()+' GB'
+    except Exception: return '?'
 def snapshot(d):
     sd=OUT+str(d)+'/'; os.makedirs(sd,exist_ok=True)
     open(sd+'census.txt','w',encoding='utf-8').write('\n'.join(filter(None,[cmdlog('growth census'),cmdlog('staffcensus',8)]))+'\n')
@@ -43,7 +48,7 @@ def snapshot(d):
     s=latest_slot()
     if s and shutil.disk_usage(HERE).free>8e9:
         shutil.copy2(s,sd+'SlotData.mpack'); open(sd+'autosave_date.txt','w').write(f'career date at snapshot {d}; latest autosave game date {last_autosave_date()}\n')
-    log(f'snapshot {d} done (latest autosave {last_autosave_date()})')
+    log(f'snapshot {d} done (latest autosave {last_autosave_date()}), game memory {game_mem()}')
 attempts={}
 def unblock(d):
     """Continue is OFF and the date is not moving: pressing Continue makes the mod open whatever holds it (the log says 'Continue held by X').

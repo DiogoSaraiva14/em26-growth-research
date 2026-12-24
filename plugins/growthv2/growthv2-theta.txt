@@ -40,20 +40,15 @@ elite_damp=1.0
 logg_max=-0.35000
 # primes: rating thresholds per tier group, carry over team mean, events needed, bonus (stars), max per player
 prime_thr_elite=1.23
-prime_thr_t3=1.25
 prime_thr_t4=1.40
 prime_carry=0.10
 prime_events=3
 prime_min_maps=6
 prime_bonus_elite=0.50
-prime_bonus_t3=0.50
 prime_bonus_t4=0.35
 max_primes=2
 
-ca_guard=1
-ca_tol=16
 prime_speed=0.5
-pot_shift_cap=1.0
 
 # newgen seasons + staff intake (off until set to 1)
 gen_on=1
@@ -64,7 +59,6 @@ staff_gate=1
 staff_ap_lo=6.5
 staff_ap_hi=12
 staff_conv_max=250
-prime_events_t3=2
 
 # role means / sds of the elite-event rating (a player is judged inside his role)
 role_mean_igl=1.024
@@ -119,7 +113,18 @@ lead_other=0.2
 pa_q_top=0.0055
 pa_q_high=0.027
 # high-potential youngsters (<=21, PA >= 4.0, >= kid_maps maps a year) develop faster
-kid_logg=0.5
-kid_speed=0.3
-kid_maps=25
 nf_on=1
+# 0.9.4: potential limits growth; natural fitness shapes the decline; post-29 aim drain halved
+room_cap=1
+nf_arc_a=0.6
+nf_arc_sl=0.05
+aim_drain=0.5
+aim_drain_nf=0.08
+prime_thr_t2=1.32
+prime_bonus_t2=0.5
+# workaround for playoffs that sit unseated for ~45 days
+stall_fix=1
+# past tournament seasons kept in memory (the iamgri mod keeps 3)
+cold_years=2
+# days one fast-forward runs before it stops (game default 7)
+ff_days=30

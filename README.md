@@ -4,8 +4,11 @@ Data-driven investigation of why player development stalls in *Esports Manager 2
 
 > Independent fan project. Not affiliated with the game's or the mod's authors. No game assets, saves or mod binaries are included; everything here is my own analysis code, notes and plugin source.
 
-## Status (v0.9.1, work in progress)
-The patch has grown from a growth-arc rewrite into development "primes" earned from tournament ratings, a current/potential ability guard, newgen and staff handling, leader mentoring and a hidden natural fitness attribute that controls decline. Multi-year unattended runs are compared against unpatched careers, and they regularly prove me wrong: v0.9 inflated the whole world within two game years because its decline guard only let attributes go up. The history of those failures and fixes is in [`docs/roadmap.md`](docs/roadmap.md). The v0.9.1 five-year run is still in progress.
+## Status (work in progress, December 2026)
+- **0.9.5** is running a three-season test. It has not been judged yet.
+- **0.9.6** (two tournament seasons kept in memory, 30-day fast-forward) builds but has not been run in game.
+- A performance and code audit of the game, the mod and this plugin is in [docs/audit-2026-12.md](docs/audit-2026-12.md).
+- Tools: `analysis/health.py` (pass/fail check for a test run), `tools/tactics.ps1` (keep a tactic set per career), `tools/resmon.ps1` (memory and CPU logger).
 
 ## The question
 Players stop improving around age 19-20, academies don't grow talent no matter how good the staff are, and attributes decline for most of a player's career. Is that a bug, a balance choice, or a missing feature?
