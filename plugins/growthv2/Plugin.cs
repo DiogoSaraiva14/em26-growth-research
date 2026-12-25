@@ -14,7 +14,7 @@ namespace EM26GrowthV2
     // Growth V2 (draft). Patches the iamgri mod's career-arc draw so that playing time, environment, coaching,
     // determination and a new hidden Ambition stat decide whether a player gets a riser / steady / fader arc.
     // DEFAULT = SHADOW: nothing is changed, the plugin only logs what it WOULD change (compare with the offline sim).
-    [BepInPlugin("local.em26.growthv2", "EM26 Growth V2", "0.9.6")]
+    [BepInPlugin("local.em26.growthv2", "EM26 Growth V2", "0.9.10")]
     public class Plugin : BasePlugin
     {
         public static Plugin I; public static ConfigEntry<bool> Apply, UseTranspilers, UseArcPatch, UseProd, UsePrimes; public static ConfigEntry<int> Stage; public static ConfigEntry<float> WPlay, WCoach, WEnv, AmbW;
@@ -37,10 +37,10 @@ namespace EM26GrowthV2
             var ver = Path.Combine(StateDir, "version.txt"); string v = File.Exists(ver) ? File.ReadAllText(ver).Trim() : "?";
             if (!v.StartsWith("4.1.1")) { Log.LogWarning("growthv2: mod version '" + v + "' is not 4.1.1 - patches not applied (re-check the IL first)"); return; }
             string dir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
-            Shape.Load(Path.Combine(dir, "growthv2-shape-table.tsv")); Apex.Load(Path.Combine(dir, "growthv2-apex.txt")); Th.Load(Path.Combine(dir, "growthv2-theta.txt"));
+            Shape.Load(Path.Combine(dir, "growthv2-shape-table.tsv")); Apex.Load(Path.Combine(dir, "growthv2-apex.txt")); Th.Load(Path.Combine(dir, "growthv2-theta.txt")); Nicks.Load(Path.Combine(dir, "growthv2-nicks.txt")); Nicks.LoadNames(Path.Combine(dir, "growthv2-names.txt"));
             AppDomain.CurrentDomain.AssemblyLoad += (s, e) => { if (e.LoadedAssembly.GetName().Name == "EMSkinCore") Core.Attach(e.LoadedAssembly); };
             System.Reflection.Assembly cur = null; foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) if (a.GetName().Name == "EMSkinCore") cur = a;
-            Skip.Hook(Core.H); Loans.Hook(Core.H);
+            Skip.Hook(Core.H); Loans.Hook(Core.H); Mood.Hook(Core.H);
             if (cur != null) Core.Attach(cur); else Log.LogInfo("growthv2: core not loaded yet - waiting for it");
             Log.LogInfo("growthv2: loaded, mode = " + (Apply.Value ? "APPLY" : "SHADOW (log only)"));
         }
@@ -51,7 +51,7 @@ namespace EM26GrowthV2
             if (UsePrimes.Value && st >= 3) InstallLedger(h);
             if (st >= 3) Gen.Install(h);
             if (!Checks.Run()) Plugin.I.Log.LogError("growthv2: self-check failed");
-            SeasonCache.Hook(h, growth.Assembly); StallFix.Hook(h, growth.Assembly);
+            SeasonCache.Hook(h, growth.Assembly); LeanMaps.Install(); AiMemory.Hook(h, growth.Assembly); StepDown.Hook(h, growth.Assembly); DebutPace.Hook(h, growth.Assembly); StallFix.Hook(h, growth.Assembly); AcademyAsk.Hook(h, growth.Assembly); Nicks.Hook(h, growth.Assembly); FastForward.Hook(h, growth.Assembly);
             if (st >= 3) Fit.HookReport(h, growth.Assembly);
             if (st >= 4) Tx.Apply(h, growth, path);
         }
@@ -243,6 +243,10 @@ namespace EM26GrowthV2
         static readonly Dictionary<string, Acc> A = new Dictionary<string, Acc>(); static readonly Dictionary<string, List<float>> Qual = new Dictionary<string, List<float>>(); static readonly Dictionary<string, List<DateTime>> QualDay = new Dictionary<string, List<DateTime>>();
         static readonly HashSet<string> SeenTier = new HashSet<string>(); static readonly Dictionary<string, DateTime> EliteSeen = new Dictionary<string, DateTime>(); static int lastEval = int.MinValue; public static int Granted;
         static MethodInfo TdbM;
+        // shortcut: not saved, so it refills over the first events after a restart; persist it if requests come too late
+        static readonly Dictionary<string, int> Standout = new Dictionary<string, int>();
+        public static int Streak(int streak, float above, float rating, float need) { return above >= need && rating >= 1.1f ? streak + 1 : 0; }
+        public static int Standouts(string id, string team) { lock (A) return Standout.TryGetValue(team + "|" + id, out var n) ? n : 0; }
         static object Prop(object o, string n) { try { return o?.GetType().GetProperty(n)?.GetValue(o); } catch { return null; } }
         static int I(object o) { try { return Convert.ToInt32(o); } catch { return 0; } }
         public static void AfterMapPost(object __0, object __1)
@@ -272,7 +276,7 @@ namespace EM26GrowthV2
         {
             lock (A)
             {
-                A.Clear(); Qual.Clear(); QualDay.Clear(); EliteSeen.Clear(); dirty = false; lastEval = int.MinValue; file = Path.Combine(Plugin.StateDir, "growthv2-ledger-" + slot + ".tsv");
+                A.Clear(); Qual.Clear(); QualDay.Clear(); EliteSeen.Clear(); Standout.Clear(); dirty = false; lastEval = int.MinValue; file = Path.Combine(Plugin.StateDir, "growthv2-ledger-" + slot + ".tsv");
                 if (!File.Exists(file)) return;
                 foreach (var l in File.ReadAllLines(file))
                 {
@@ -298,7 +302,7 @@ namespace EM26GrowthV2
             try { File.WriteAllText(file + ".tmp", sb.ToString()); File.Move(file + ".tmp", file, true); dirty = false; } catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: ledger save - " + e.Message); }
         }
         // role baseline: raw mean rating by role in the K1ck export (Rifler 1.087 = 0): IGL -0.031, Support -0.042, AWPer +0.022, Lurker +0.035. A player is judged against his own role.
-        static string RoleOf(object pl)
+        public static string RoleOf(object pl)
         {
             try { if (Convert.ToBoolean(Prop(pl, "IsIGL"))) return "igl"; string m = Convert.ToString(Prop(pl, "MainRole")), s2 = Convert.ToString(Prop(pl, "SecondaryRole"));
                   if (m != null && m.IndexOf("AWP", StringComparison.OrdinalIgnoreCase) >= 0) return "awper"; if (s2 != null && s2.IndexOf("Lurk", StringComparison.OrdinalIgnoreCase) >= 0) return "lurker"; if (s2 != null && s2.IndexOf("Support", StringComparison.OrdinalIgnoreCase) >= 0) return "support"; }
@@ -327,6 +331,7 @@ namespace EM26GrowthV2
                         var list = g.Where(x => x.Rating > 0).ToList(); if (list.Count == 0) continue; float mean = list.Average(x => x.Rating);
                         foreach (var a in list)
                         {
+                            string sk = a.Team + "|" + a.Id; Standout.TryGetValue(sk, out var run); Standout[sk] = Streak(run, a.Rating - mean, a.Rating, Th.G("acad_ask_rating"));
                             string grp = GroupOf(a.Tier); float thr = grp == "elite" ? (Th.Has("prime_thr_elite") ? Th.G("prime_thr_elite") : 1.23f) : grp == "t2" ? (Th.Has("prime_thr_t2") ? Th.G("prime_thr_t2") : 1.32f) : (Th.Has("prime_thr_t4") ? Th.G("prime_thr_t4") : 1.36f);
                             if (a.Rating < thr || a.Rating - mean < carry) continue;
                             string qk = a.Id + "|" + grp; if (!Qual.TryGetValue(qk, out var q)) Qual[qk] = q = new List<float>(); var qd = QualDay.TryGetValue(qk, out var ql) ? ql : (QualDay[qk] = new List<DateTime>());
@@ -340,6 +345,7 @@ namespace EM26GrowthV2
                             if (grp == "elite") { bonus = Th.Has("prime_bonus_elite") ? Th.G("prime_bonus_elite") : 0.5f; years = avg >= 1.32f ? 3 : avg >= 1.27f ? 2 : 1; if (a.Stars >= 4.45f) bonus = 0f; else if (a.Stars >= 3.95f) bonus *= 0.5f; }
                             else if (grp == "t2") { bonus = Th.Has("prime_bonus_t2") ? Th.G("prime_bonus_t2") : 0.50f; years = 2; }
                             else { bonus = Th.Has("prime_bonus_t4") ? Th.G("prime_bonus_t4") : 0.35f; years = 2; }
+                            if (grp != "elite") bonus = P.LowTierBonus(P.PaStars(a.Id, P.Drawn(a.Id)), bonus);
                             if (bonus > 0f && Primes.TryGrant(a.Id, a.Nick, grp, bonus, years, day))
                             {
                                 Granted++; q.Clear(); qd.Clear(); Plugin.I.Log.LogInfo("growthv2: PRIME " + a.Last.ToString("yyyy-MM-dd") + " " + a.Nick + " (tier " + a.Tier + ", role " + a.Role + ", " + grp + ", +" + bonus.ToString("0.00") + " stars, " + years + "y, avg rating " + avg.ToString("0.00") + ")");
@@ -419,12 +425,12 @@ namespace EM26GrowthV2
                 foreach (var o in all) { string id = Convert.ToString(o.GetType().GetProperty("Id").GetValue(o)); string tm = Convert.ToString(o.GetType().GetProperty("TeamId")?.GetValue(o)); float r = Ctx.Num(o, "Rating"); if (float.IsNaN(r)) continue;
                                           if (string.IsNullOrEmpty(tm)) free.Add((id, r, o)); else employed.Add(r); }
                 if (employed.Count < 100) { Plugin.I.Log.LogInfo("growthv2: prune skipped - only " + employed.Count + " employed staff seen"); return; }
-                employed.Sort(); float p25 = employed[employed.Count / 4], med = employed[employed.Count / 2]; int old = (int)Th.G("staff_prune_days"), max = (int)Th.G("staff_prune_max"), removed = 0, seeded = 0;
+                employed.Sort(); float p25 = employed[employed.Count / 4], med = employed[employed.Count / 2]; int old = (int)Th.G("staff_prune_days"), max = (int)Th.G("staff_prune_max"), cap = Th.Has("staff_free_max") ? (int)Th.G("staff_free_max") : 1500, removed = 0, seeded = 0;
                 var rm = dst.GetMethod("Remove", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy, null, new[] { typeof(string) }, null);
                 foreach (var f in free.OrderBy(x => x.r))
                 {
                     if (!FreeSince.TryGetValue(f.id, out int since)) { FreeSince[f.id] = since = d; seeded++; }
-                    if (removed >= max || rm == null) continue; if (d - since < old || f.r >= p25 || f.r >= med) continue;
+                    if (removed >= max || rm == null || free.Count - removed <= cap || d - since < old) continue;
                     rm.Invoke(null, new object[] { f.id }); removed++;
                 }
                 var ids = new HashSet<string>(free.Select(x => x.id)); foreach (var k in FreeSince.Keys.Where(k => !ids.Contains(k)).ToList()) FreeSince.Remove(k);
@@ -478,7 +484,7 @@ namespace EM26GrowthV2
         }
         static int gateLog; public static bool SpawnPre(object __0)
         {   // false = the game does not create the staff member
-            try { if (!StaffAllowed(__0)) { if (gateLog++ < 10) Plugin.I.Log.LogInfo("growthv2: staff gate - retiree not converted (" + convCount + " converted so far this year)"); return false; } } catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: SpawnPre - " + e.Message); }
+            try { if (!StaffAllowed(__0)) { if (__0 is DataPlayer dp) dp.RetirementStaffPlan = RetirementStaffOutcome.None; if (gateLog++ < 10) Plugin.I.Log.LogInfo("growthv2: staff gate - retiree not converted (" + convCount + " converted so far this year)"); return false; } } catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: SpawnPre - " + e.Message); }
             return true;
         }
         public static void StaffPost(DataPlayer __0, ref RetirementStaffOutcome __result)
@@ -514,10 +520,11 @@ namespace EM26GrowthV2
             if (File.Exists(a)) foreach (var l in File.ReadAllLines(a)) { var f = l.Split('\t'); if (f.Length == 4) Ages[int.Parse(f[0])] = new[] { P.F(f[1]), P.F(f[2]), P.F(f[3]) }; }
             if (Base.Count == 0 || Ages.Count == 0) Plugin.I.Log.LogWarning("growthv2: natural fitness data files missing - newgen quota off");
         }
+        public static bool Newgen(string id) { Init(); return Base.Count > 0 && !string.IsNullOrEmpty(id) && !Base.Contains(id); }
         // potential floor for a slice of the newgens (stars), 0 = none
         public static float NewgenPa(string id)
         {
-            Init(); if (Base.Count == 0 || string.IsNullOrEmpty(id) || Base.Contains(id) || !Th.Has("pa_q_top")) return 0f;
+            if (!Newgen(id) || !Th.Has("pa_q_top")) return 0f;
             float u = U(id + "|pa"), v = U(id + "|pa2"), top = Th.G("pa_q_top"), hi = Th.G("pa_q_high");
             return u < top ? 4.5f + 0.3f * v : u < top + hi ? 4.0f + 0.5f * v : 0f;
         }
@@ -604,17 +611,19 @@ namespace EM26GrowthV2
             pa = Math.Max(pa, floor); if (bonus > 0f) pa = Math.Max(pa, Math.Max(drawn, floor) + bonus);
             return Math.Min(5f, pa);
         }
-        static float PaStars(string id, float drawn)
+        public static float PaStars(string id, float drawn)
         {
             float fix = Apex.TryPa(id, out var f) ? f : -1f;
             return PaCalc(drawn, fix, Apex.Has(id), Fit.NewgenPa(id), Primes.ActiveBonus(id, Primes.Today), Th.G("pa_comp_from"), Th.G("pa_comp_slope"), Th.Has("pa_ceiling") ? Th.G("pa_ceiling") : 0f);
         }
-        static float Drawn(string id)
+        public static float Drawn(string id)
         {   // the potential drawn for the player, in stars; -1 when unknown
             try { var plans = AccessTools.Field(Core.Growth, "_plans").GetValue(null); var item = plans.GetType().GetMethod("get_Item").Invoke(plans, new object[] { id });
                   float d = Convert.ToSingle(item.GetType().GetField("PotDrawn").GetValue(item)); return d < 0f ? -1f : d / 4f; }
             catch { return -1f; }
         }
+        // a lower-tier prime is worth half to a player whose potential is already 4.5 stars or more
+        public static float LowTierBonus(float potential, float bonus) { return potential >= 4.5f ? bonus * 0.5f : bonus; }
         public static void PotOfPost(ref float __result, object pl, string id)
         {
             try
@@ -782,8 +791,10 @@ namespace EM26GrowthV2
                 SetF(rt, __result, "Q", f => Clamp((q - q00) / 0.25f, -1f, 1f));
                 Ctx.Changed++;
                 }
-                // every arc: potential is a real limit, and natural fitness moves the start and steepness of the decline
-                if (Th.Has("room_cap") && drawn >= 0f) { float slack = Th.Has("young_slack") && age <= Th.G("young_slack_age") ? Th.G("young_slack") : 0f; float room = PaStars(pid, drawn) - stars + slack; SetF(rt, __result, "Room", f => Math.Min(f, Math.Max(0.05f, room))); }
+                // the few newgens drawn as future stars (pa_q_top/pa_q_high) really rise: potential alone does not speed an arc up
+                if (Th.Has("star_logg") && age <= 21f && Fit.NewgenPa(pid) > 0f && PaStars(pid, drawn) - stars >= 0.4f) { fShape.SetValue(__result, Convert.ChangeType(1, fShape.FieldType)); SetF(rt, __result, "LogG", f => Math.Max(f, Th.G("star_logg"))); }
+                // every arc: potential is a real limit (newgens: at least newgen_room, since half of them are drawn a potential at or below their rating), and natural fitness moves the start and steepness of the decline
+                if (Th.Has("room_cap") && drawn >= 0f) { float slack = Th.Has("young_slack") && age <= Th.G("young_slack_age") ? Th.G("young_slack") : 0f; float top = PaStars(pid, drawn); if (Th.Has("newgen_room") && Fit.Newgen(pid)) top = Math.Max(top, Th.G("newgen_room")); float room = top - stars + slack; SetF(rt, __result, "Room", f => Math.Min(f, Math.Max(0.05f, room))); }
                 if (Th.Has("nf_on") && Th.G("nf_on") > 0.5f)
                 {
                     int d = Fit.Of(Ctx.User, pid) - 10;
@@ -800,7 +811,7 @@ namespace EM26GrowthV2
     // the mod rolls its per-save files back on load: drop everything held in memory so it is read again
     public static class State
     {
-        public static void Reset() { Primes.Forget(); Fit.Forget(); Gen.Forget(); P.Forget(); Ctx.QBar = 0.6f; Ctx.QN = 0; }
+        public static void Reset() { Primes.Forget(); Fit.Forget(); Gen.Forget(); P.Forget(); AcademyAsk.Forget(); Ctx.QBar = 0.6f; Ctx.QN = 0; }
     }
 
     public static class Checks
@@ -808,30 +819,17 @@ namespace EM26GrowthV2
         public static bool Run()
         {
             int x = 0, n = 0, days = 0; while (days < 100) { days++; n = Skip.Step(n + 1, 30, ref x); if (n >= 7) break; }
-            return Loans.MonthsLeft(10, 2026, 1, 15, 2026, 7, 15) == 4 && Loans.MonthsLeft(10, 2026, 1, 15, 2026, 7, 14) == 5 && Loans.MonthsLeft(3, 2026, 1, 1, 2027, 1, 1) == 1
-                && days == 31 && SeasonCache.Want(3, 2f) == 2 && SeasonCache.Want(5, 2f) == 5 && SeasonCache.Want(3, 0f) == 3 && Ledger.GroupOf(2) == "elite" && Ledger.GroupOf(1) == "t2" && Ledger.GroupOf(3) == "t4"
+            return DebutPace.Weeks(1) == 1 && DebutPace.Weeks(7) == 1 && DebutPace.Weeks(30) == 5 && DebutPace.Weeks(900) == 6
+                && Loans.MonthsLeft(10, 2026, 1, 15, 2026, 7, 15) == 4 && Loans.MonthsLeft(10, 2026, 1, 15, 2026, 7, 14) == 5 && Loans.MonthsLeft(3, 2026, 1, 1, 2027, 1, 1) == 1
+                && days == 31 && FastForward.Next(true, 7, 28, 7, 150, 3f, true) == FastForward.Act.Click && FastForward.Next(true, 28, 28, 7, 150, 3f, true) == FastForward.Act.End
+                && FastForward.Next(true, 7, 28, 3, 150, 3f, true) == FastForward.Act.End && FastForward.Next(true, 7, 28, 7, 150, 3f, false) == FastForward.Act.End && FastForward.Next(true, 7, 28, 7, 149, 3f, true) == FastForward.Act.Wait
+                && SeasonCache.Limit(2, 1f, false) == 2 && SeasonCache.Limit(2, 1f, true) == 3 && SeasonCache.Limit(1, 2f, false) == 2 && Ledger.GroupOf(2) == "elite" && Ledger.GroupOf(1) == "t2" && Ledger.GroupOf(3) == "t4"
                 && Math.Abs(P.PaCalc(5f, -1f, false, 0f, 0f, 4.3f, 0.5f, 4.7f) - 4.65f) < 0.001f && Math.Abs(P.PaCalc(3f, -1f, false, 0f, 0.5f, 4.3f, 0.5f, 4.7f) - 3.5f) < 0.001f
                 && Math.Abs(P.PaCalc(3f, 4.9f, true, 0f, 0f, 4.3f, 0.5f, 4.7f) - 4.9f) < 0.001f
+                && P.LowTierBonus(4.5f, 0.5f) == 0.25f && P.LowTierBonus(4.4f, 0.5f) == 0.5f && Ledger.Streak(1, 0.2f, 1.25f, 0.15f) == 2 && Ledger.Streak(1, 0.1f, 1.25f, 0.15f) == 0 && Ledger.Streak(1, 0.2f, 1.0f, 0.15f) == 0
+                && Nicks.Blend("Pixel", "karma") == "Pixrma" && Nicks.Blend("Pixelah3", "donk") == "Pixenk" && Nicks.Blend("ab", "karma") == null && Nicks.Plain("Dąbrowski") == "Dabrowski" && Nicks.Parse(new[] { "[Poland]", "first Jan Ola", "nick a" })["poland"].First.Length == 2 && Nicks.FromName("Nikodem", "Dąbrowski", 3) == "nDabro" && Nicks.FromName("Bo", "Li", 0) == null
+                && AcademyAsk.StandInFits(3.5f, 3f, 3.2f, 0.5f) && !AcademyAsk.StandInFits(3.2f, 3f, 3.2f, 0.5f) && !AcademyAsk.StandInFits(4.5f, 3f, 3.2f, 0.5f) && AcademyAsk.Graduates(4f, 19, false, 4f, 22) && AcademyAsk.Graduates(2f, 23, false, 4f, 22) && !AcademyAsk.Graduates(2f, 23, true, 4f, 22) && !AcademyAsk.Graduates(3.9f, 22, false, 4f, 22) && AcademyAsk.Wants(3.5f, 3f, 3f, 18, 0.5f, 1f) && AcademyAsk.Wants(3f, 4f, 2f, 18, 0.5f, 1f) && !AcademyAsk.Wants(3f, 3f, 2.5f, 18, 0.5f, 1f) && !AcademyAsk.Wants(4f, 3f, 2f, 27, 0.5f, 1f)
 ;
-        }
-    }
-
-    // The mod keeps 3 past tournament seasons loaded (~1 GB each). cold_years=2 keeps two; 1 is not offered because the mod's
-    // eviction guard only protects the first entry of its list.
-    public static class SeasonCache
-    {
-        static bool said;
-        public static void Hook(Harmony h, System.Reflection.Assembly a)
-        {
-            var m = AccessTools.Method(a.GetType("ChunkCache"), "Guard");
-            if (m == null) { Plugin.I.Log.LogWarning("growthv2: ChunkCache.Guard not found - season cache unchanged"); return; }
-            h.Patch(m, new HarmonyMethod(typeof(SeasonCache).GetMethod(nameof(Pre)))); Plugin.I.Log.LogInfo("growthv2: season cache limit hooked");
-        }
-        public static int Want(int want, float cold) { return want == 3 && cold >= 2f ? 2 : want; }
-        public static void Pre(ref int want)
-        {
-            int before = want; if (Th.Has("cold_years")) want = Want(want, Th.G("cold_years"));
-            if (want != before && !said) { said = true; Plugin.I.Log.LogInfo("growthv2: keeping " + want + " past tournament seasons loaded instead of " + before); }
         }
     }
 
@@ -856,7 +854,9 @@ namespace EM26GrowthV2
             try
             {
                 if (__instance.__1__state == 0) { extra = 0; return; }
-                if (__instance.__1__state != 3 || !Th.Has("ff_days")) return;
+                if (__instance.__1__state != 3) return;
+                FastForward.Passed = __instance._daysPassed_5__4;
+                if (!Th.Has("ff_days")) return;
                 int now = __instance._daysPassed_5__4, set = Step(now, (int)Th.G("ff_days"), ref extra);
                 if (set != now) __instance._daysPassed_5__4 = set;
             }
@@ -865,7 +865,7 @@ namespace EM26GrowthV2
     }
 
     // Two faults in LoanEngine.ProcessLoanReturn: the parent contract's clock stops while the player is away, and he keeps the loan wage.
-    // The loan contract knows its start date and the months left then; the old wage is the parent club's last offer in the history.
+    // The loan contract knows its start date and the months left then; the old wage is written down when the loan starts.
     public static class Loans
     {
         static int logged;
@@ -876,6 +876,7 @@ namespace EM26GrowthV2
             {
                 var m = AccessTools.Method(typeof(LoanEngine), "ProcessLoanReturn");
                 h.Patch(m, new HarmonyMethod(typeof(Loans).GetMethod(nameof(Pre))), new HarmonyMethod(typeof(Loans).GetMethod(nameof(Post))));
+                h.Patch(AccessTools.Method(typeof(MemberContract), "NewContract"), new HarmonyMethod(typeof(Loans).GetMethod(nameof(Start))));
                 Plugin.I.Log.LogInfo("growthv2: loan return fix hooked");
             }
             catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: loan return fix not installed - " + e.Message); }
@@ -884,6 +885,30 @@ namespace EM26GrowthV2
         {
             int gone = (ty - sy) * 12 + tm - sm - (td < sd ? 1 : 0);
             return Math.Max(1, stored - Math.Max(0, gone));
+        }
+        // wage before a loan, per player. Kept only on disk (no memory state to go stale); the mod saves and restores it with the career.
+        static string WageFile { get { int slot = -1; try { slot = Convert.ToInt32(AccessTools.Method(Core.Growth, "Slot").Invoke(null, null)); } catch { } return Path.Combine(Plugin.StateDir, "growthv2-loans-" + slot + ".tsv"); } }
+        static Dictionary<string, int> ReadWages(string f)
+        {
+            var d = new Dictionary<string, int>();
+            if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { var x = l.Split('\t'); if (x.Length == 2 && int.TryParse(x[1], out var w)) d[x[0]] = w; }
+            return d;
+        }
+        // a null wage removes the entry
+        static void SetWage(string id, int? wage)
+        {
+            var f = WageFile; var d = ReadWages(f); if (wage.HasValue) d[id] = wage.Value; else if (!d.Remove(id)) return;
+            File.WriteAllLines(f, d.Select(kv => kv.Key + "\t" + kv.Value));
+        }
+        public static void Start(MemberContract __instance, ContractOffer __0)
+        {
+            try
+            {
+                if (!Plugin.Apply.Value || !Th.Has("loan_fix") || Th.G("loan_fix") < 0.5f || __0 == null || __0.LoanDuration <= 0) return;
+                if (!string.IsNullOrEmpty(__instance.LoanParentTeamId) || string.IsNullOrEmpty(__0.UserId) || __instance.Salary <= 0) return;
+                SetWage(__0.UserId, __instance.Salary);
+            }
+            catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: loan start - " + e.Message); }
         }
         public static void Pre(DataUser __0, out Before __state)
         {
@@ -894,8 +919,7 @@ namespace EM26GrowthV2
                 var c = __0?.Contract; if (c == null || string.IsNullOrEmpty(c.LoanParentTeamId) || c.LoanParentMonthsRemaining < 1) return;
                 var s = c.StartDate; var t = GlobalValues.CurrentDate;
                 var b = new Before { Months = MonthsLeft(c.LoanParentMonthsRemaining, s.Year, s.Month, s.Day, t.Year, t.Month, t.Day) };
-                var h = c.History;
-                for (int i = h == null ? -1 : h.Count - 1; i >= 0; i--) { var o = h[i]; if (o != null && o.TeamInput == c.LoanParentTeamId && o.LoanDuration == 0 && o.Salary > 0) { b.Wage = o.Salary; break; } }
+                ReadWages(WageFile).TryGetValue(__0.Id, out b.Wage);
                 __state = b;
             }
             catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: loan return (read) - " + e.Message); }
@@ -908,9 +932,47 @@ namespace EM26GrowthV2
                 var c = __0.Contract; var o = c?.CurrentOffer; if (o == null) return;
                 c.EndDate = GlobalValues.CurrentDate.Date.AddMonths(__state.Months); o.DurationMonth = __state.Months;
                 if (__state.Wage > 0) c.Salary = __state.Wage;
+                SetWage(__0.Id, null);
                 if (logged++ < 10) Plugin.I.Log.LogInfo("growthv2: loan return - " + __0.Nick + ": " + __state.Months + " months left, wage " + (__state.Wage > 0 ? __state.Wage.ToString() : "unchanged"));
             }
             catch (Exception e) { if (Ctx.Errs++ < 20) Plugin.I.Log.LogWarning("growthv2: loan return (write) - " + e.Message); }
+        }
+    }
+
+    // The mod gives newgens a club only when the game stops, at most 6 (of 18 looked at) per stop, so long fast-forwards starve them.
+    // Both limits now grow with the weeks since the last stop. Which club takes whom is still the mod's choice by need.
+    public static class DebutPace
+    {
+        static System.Reflection.FieldInfo lastF; static System.Reflection.MethodInfo today; static int weeks = 1, patched;
+        public static int Weeks(double days) { return Math.Max(1, Math.Min(6, (int)Math.Ceiling(days / 7.0))); }
+        public static int Scale(int limit) { return limit * weeks; }
+        public static void Hook(Harmony h, System.Reflection.Assembly a)
+        {
+            try
+            {
+                var t = a.GetType("Debuts"); lastF = AccessTools.Field(t, "_last"); today = AccessTools.Method(a.GetType("HomeData"), "Today", Type.EmptyTypes); patched = 0;
+                h.Patch(AccessTools.Method(t, "Tick"), new HarmonyMethod(typeof(DebutPace).GetMethod(nameof(Pre))), transpiler: new HarmonyMethod(typeof(DebutPace).GetMethod(nameof(Limits))));
+                if (patched == 2) Plugin.I.Log.LogInfo("growthv2: newgen placement pace hooked"); else Plugin.I.Log.LogWarning("growthv2: newgen placement pace - found " + patched + " limits of 2");
+            }
+            catch (Exception e) { Plugin.I.Log.LogWarning("growthv2: newgen placement pace not installed - " + e.Message); }
+        }
+        public static void Pre()
+        {
+            try { var last = (DateTime)lastF.GetValue(null); var now = ((DateTime)today.Invoke(null, null)).Date; weeks = last == default || now <= last ? 1 : Weeks((now - last).TotalDays); }
+            catch { weeks = 1; }
+        }
+        // the "6 placed" and "18 looked at" constants are multiplied right after they are loaded
+        public static IEnumerable<CodeInstruction> Limits(IEnumerable<CodeInstruction> src)
+        {
+            var l = new List<CodeInstruction>(src); var scale = typeof(DebutPace).GetMethod(nameof(Scale)); patched = 0;
+            for (int i = 0; i < l.Count; i++)
+            {
+                yield return l[i];
+                var op = l[i].opcode; var next = i + 1 < l.Count ? l[i + 1].opcode : default;
+                bool six = op == System.Reflection.Emit.OpCodes.Ldc_I4_6 && next.FlowControl == System.Reflection.Emit.FlowControl.Cond_Branch;
+                bool eighteen = op == System.Reflection.Emit.OpCodes.Ldc_I4_S && Convert.ToInt32(l[i].operand) == 18 && next == System.Reflection.Emit.OpCodes.Call;
+                if (six || eighteen) { patched++; yield return new CodeInstruction(System.Reflection.Emit.OpCodes.Call, scale); }
+            }
         }
     }
 }

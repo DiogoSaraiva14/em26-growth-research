@@ -125,11 +125,51 @@ prime_bonus_t2=0.5
 # workaround for playoffs that sit unseated for ~45 days
 stall_fix=1
 # past tournament seasons kept in memory (the iamgri mod keeps 3)
-cold_years=2
-# days one fast-forward runs before it stops (game default 7)
-ff_days=30
+cold_years=1
+# days one fast-forward runs before it stops (game default 7). Above 7 starves the mod: debuts, AI moves and lineups only run between fast-forwards
+ff_days=7
 # young players may grow this far (stars) past their drawn potential, up to this age
 young_slack=0.5
 young_slack_age=23
+# newgens may grow to at least this many stars, whatever potential they were drawn (their potential then follows the rating, as in the unpatched mod)
+newgen_room=4.2
 # loan returns: the parent contract keeps running and the old wage comes back
 loan_fix=1
+# 0.9.8 fixes
+ai_memory=1
+step_fix=1
+mood_fix=1
+staff_free_max=1500
+lean_maps=1
+# newgens drawn as future stars: rising arc up to 21, minimum speed (log). Use 0.6 if players at 4.5+ pass about 15; remove to switch off
+star_logg=0.8
+
+# fast-forward button: days covered by chaining 7-day runs (0 or 7 = off), frame cap while running (0 = leave)
+ff_month=28
+ff_fps=240
+
+# academy player asks to leave: this many stars over the club's weakest starter of the same role, or over the academy's mean
+acad_ask=1
+acad_ask_over=0.5
+acad_ask_above=1.0
+# or: this much over the academy's mean match rating (and 1.10+) in two events running (0 = off)
+acad_ask_rating=0.15
+
+# newgen nickname taken and the pool exhausted: blend two pool nicks instead of adding a number
+nick_blend=1
+
+# no academy, yours included, loans players out (they can loan in)
+acad_loan_ban=1
+# graduation: at this many stars, or past this age, a first-team place, or after these days a transfer request and listing
+acad_grad=1
+acad_grad_stars=4
+acad_grad_age=22
+acad_grad_days=60
+# share of newgens named from their first and last name, and from growthv2-nicks.txt
+nick_from_name=0.35
+nick_from_list=0.15
+# share of male newgens given a first and last name from growthv2-names.txt
+name_from_list=0.5
+# an AI club refused an academy loan takes a 2-month stand-in free agent this much better than its weakest starter of that role
+standin_loans=1
+standin_over=0.5

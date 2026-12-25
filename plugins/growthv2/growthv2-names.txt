@@ -1,0 +1,167 @@
+# Newgen names by country: "first", "last" and "nick" lines, space separated. Edit freely; read when the game starts.
+# A country not listed here keeps the game's own names.
+
+[United States]
+first Tyler Mason Ethan Logan Caleb Hunter Austin Cody Brandon Dylan Connor Trevor Garrett Shane Colton Wyatt Blake Chase Derek Spencer
+last Miller Carter Brooks Hayes Parker Sullivan Bennett Coleman Reyes Foster Sanders Jenkins Powell Simmons Whitaker Dawson Mercer Holloway Vance Ramsey
+nick dusty gator bronco yeti maverick skeeter rookie boomer
+
+[Canada]
+first Liam Owen Carter Nathan Gavin Keegan Brayden Colby Marc Olivier Felix Tanner Reid Jonah Emmett
+last Tremblay Gagnon MacDonald Leblanc Bouchard Campbell Fraser Pelletier Sinclair Morin Girard McKay Beaulieu Thibault
+nick toque beaver tundra hoser puck maple
+
+[Brazil]
+first Lucas Gabriel Matheus Pedro Rafael Gustavo Felipe Bruno Caio Vinicius Thiago Leonardo Guilherme Henrique Igor Murilo Renan Davi Otavio Enzo
+last Silva Santos Oliveira Souza Lima Pereira Ferreira Costa Rodrigues Almeida Nascimento Araujo Ribeiro Carvalho Gomes Martins Barbosa Rocha Cardoso Moreira
+nick tiozinho moleque cria braba fininho pipoca sorriso zika
+
+[Portugal]
+first Joao Tiago Diogo Goncalo Rodrigo Tomas Afonso Duarte Andre Miguel Rui Nuno Bernardo Vasco Martim Francisco Henrique Gustavo Simao Lourenco Rafael Daniel
+last Silva Ferreira Pinto Lopes Marques Teixeira Correia Moura Cunha Neves Baptista Figueiredo Sequeira Brandao Coelho Antunes Costa Sousa Oliveira Rocha Carvalho Mendes Nogueira
+nick fixe lince sardinha fado tuga mocho bica caracol
+
+[Spain]
+first Alejandro Daniel Pablo Adrian Alvaro Sergio Hugo Javier Iker Mario Ruben Izan Marcos Aitor Unai
+last Garcia Martinez Lopez Sanchez Gomez Fernandez Moreno Jimenez Ruiz Navarro Ortega Castillo Iglesias Vidal Serrano
+nick chaval tio rayo lobo fiera chispa
+
+[Argentina]
+first Mateo Santiago Joaquin Lautaro Facundo Nicolas Agustin Tomas Franco Ignacio Bautista Thiago Valentin Ezequiel
+last Gonzalez Rodriguez Fernandez Diaz Alvarez Romero Sosa Acosta Benitez Medina Herrera Aguirre Ledesma Villalba
+nick pibe capo loco turco flaco pampa
+
+[France]
+first Lucas Theo Hugo Nathan Enzo Mathis Clement Maxime Antoine Baptiste Quentin Romain Florian Yanis Kylian
+last Martin Bernard Dubois Durand Moreau Laurent Lefebvre Michel Garcia Roux Fontaine Chevalier Mercier Lambert Faure
+nick titi gamin renard loulou crapaud zinzin
+
+[United Kingdom]
+first Harry Oliver Jack George Alfie Charlie Callum Kieran Rhys Ewan Declan Lewis Mitchell Aaron Jordan
+last Smith Jones Taylor Brown Wilson Evans Thomas Roberts Walsh Hughes Edwards Clarke Barker Pearce Lowe
+nick nipper chappy bloke gaffer scouse wee
+
+[Germany]
+first Lukas Leon Jonas Finn Niklas Moritz Tim Jannik Florian Tobias Marvin Julian Kevin Dennis Philipp
+last Muller Schmidt Schneider Fischer Weber Wagner Becker Hoffmann Koch Richter Klein Wolf Neumann Schwarz Zimmermann Krause
+nick dachs kumpel blitzer keks uhu funke
+
+[Netherlands]
+first Daan Sem Luuk Bram Thijs Sven Ruben Jesper Stijn Niels Joris Koen Lars Tijn Mees Finn Sam Gijs Hidde Teun
+last DeJong Jansen DeVries Bakker Visser Smit Meijer Mulder Bos Vos Peters Hendriks VanDijk VanLeeuwen Dekker Kuipers DeGroot Verbeek Prins Huisman Postma Blom
+nick knakker drop molen kaas gozer stamppot lekker fiets
+
+[Belgium]
+first Arthur Louis Noah Jules Lars Wout Seppe Maxim Tibo Robbe Victor Milan Senne Lander Kobe Mathis Simon Nathan Ilias Jasper Bram
+last Peeters Janssens Maes Jacobs Mertens Willems Claes Goossens Wouters Dubois Lambert Hermans Michiels Desmet Lemmens Aerts Smets Verhoeven Pauwels Martens Leclercq Simon Renard
+nick frietje ket pint zot speculoos dampen fritje manneke
+
+[Denmark]
+first Mikkel Frederik Mathias Magnus Rasmus Emil Oliver Nikolaj Christian Jeppe Kasper Lasse Mads Tobias Sebastian Victor Anton Malthe Villads Nicklas
+last Nielsen Jensen Hansen Pedersen Andersen Christensen Larsen Sorensen Rasmussen Madsen Kristensen Olsen Thomsen Poulsen Kjaer Jorgensen Mortensen Friis Berg Holm
+nick hygge knaegt rod sno fyr klods vinder spirrevip
+
+[Sweden]
+first Erik Oskar Filip Viktor Anton Linus Albin Elias Hampus Jesper Rasmus Simon Kevin Ludvig Isak
+last Andersson Johansson Karlsson Nilsson Eriksson Larsson Olsson Persson Svensson Gustafsson Lindberg Lundqvist Bergstrom Holm Sjoberg
+nick kompis snus knatte bamse vargen
+
+[Norway]
+first Sander Henrik Jonas Mathias Kristian Eirik Sindre Vegard Magnus Tobias Andreas Fredrik Kasper Lars Marius Aksel Ulrik Elias Oskar Nikolai
+last Hansen Johansen Olsen Larsen Andersen Pedersen Nilsen Berg Haugen Hagen Solberg Bakken Kristiansen Jensen Karlsen Johnsen Eriksen Lie Moen Dahl Strand Lund
+nick gubbe troll fjell brus kos fjellrev lompe
+
+[Finland]
+first Aleksi Joonas Eetu Lauri Juho Santeri Niko Ville Miika Otto Valtteri Atte Sami Oskari Eemeli Aapo Kalle Jesse Roope
+last Korhonen Virtanen Makinen Nieminen Makela Hamalainen Laine Heikkinen Koskinen Jarvinen Lehtonen Salminen Rantanen Lehtinen Saarinen Tuominen Heinonen Niemi Salonen Kinnunen Turunen
+nick poika karhu sisu kettu jaa ilves susi pakkanen
+
+[Poland]
+first Jakub Kacper Mateusz Michal Bartosz Szymon Filip Dawid Pawel Wojciech Krzysztof Maciej Piotr Kamil Damian
+last Nowak Kowalski Wisniewski Wojcik Kowalczyk Kaminski Lewandowski Zielinski Szymanski Wozniak Dabrowski Kozlowski Jankowski Mazur Krawczyk Piotrowski
+nick ziomek byczek mlody kozak pierog chrzan
+
+[Czech Republic]
+first Jakub Tomas Ondrej Matej Vojtech Adam Lukas Filip Daniel Petr Marek David Jan Stepan Martin Dominik Simon Vit
+last Novak Svoboda Novotny Dvorak Cerny Prochazka Kucera Vesely Horak Nemec Pokorny Kral Marek Pospisil Hajek Jelinek Ruzicka Benes Fiala Sedlacek
+nick kluk pivko borec rohlik knedlik strejda
+
+[Slovakia]
+first Samuel Jakub Adam Martin Tomas Michal Patrik Richard Dominik Matus Filip Lukas Erik Marek Peter Branislav
+last Horvath Kovac Varga Toth Nagy Balaz Molnar Szabo Kollar Urban Kovacik Hudak Polak Gajdos Sedlak Mraz Durica Bielik
+nick chlapec bryndza fesak jojo horec medved
+
+[Hungary]
+first Bence Mate Levente Daniel Adam Balazs Gergo Zsolt Peter Kristof Marton David Botond Zalan Aron Akos Norbert
+last Nagy Kovacs Toth Szabo Horvath Varga Kiss Molnar Farkas Balogh Takacs Juhasz Lakatos Meszaros Olah Simon Racz Fekete Szilagyi
+nick betyar gombos huszar pocok vadasz turul
+
+[Romania]
+first Andrei Alexandru Mihai Stefan Cristian Ionut Vlad Razvan Florin Darius Gabriel Robert Sebastian Luca Matei Eduard
+last Popescu Ionescu Popa Stan Dumitru Stoica Gheorghe Matei Moldovan Ciobanu Rusu Munteanu Constantin Marin Dobre Barbu Nistor Toma
+nick pustiu smecher vulpe zmeu haiduc arici
+
+[Bulgaria]
+first Georgi Ivan Dimitar Nikolay Petar Martin Kaloyan Viktor Stoyan Boris Vasil Hristo Kiril Plamen Tsvetan Yordan
+last Ivanov Georgiev Dimitrov Petrov Nikolov Todorov Stoyanov Angelov Kolev Marinov Hristov Iliev Vasilev Yanev Kostov Mihaylov
+nick pich batka shopa vulk sinko
+
+[Serbia]
+first Nikola Luka Marko Stefan Lazar Vuk Milos Nemanja Aleksa Uros Filip Ognjen Andrej Dusan Mihajlo Petar Veljko
+last Jovanovic Petrovic Nikolic Markovic Djordjevic Stojanovic Ilic Stankovic Pavlovic Milosevic Vasic Simic Kostic Zivkovic Todorovic Lukic Popovic Jankovic
+nick brale klinac vuk ajvar zmaj soko
+
+[Russia]
+first Artem Daniil Egor Nikita Kirill Ivan Maxim Dmitry Andrey Sergey Alexey Vladislav Ilya Roman Timur Gleb Matvey Yaroslav
+last Ivanov Smirnov Kuznetsov Popov Vasiliev Petrov Sokolov Mikhailov Novikov Fedorov Morozov Volkov Alekseev Lebedev Semenov Egorov Pavlov Orlov
+nick bratishka kotik pelmen medved shaman kvas zver
+
+[Ukraine]
+first Oleksandr Dmytro Andriy Maksym Vladyslav Artem Denys Bohdan Illia Nazar Taras Yurii
+last Melnyk Shevchenko Boyko Kovalenko Bondarenko Tkachenko Kravchenko Oliynyk Shevchuk Koval Polishchuk Lysenko Rudenko
+nick kozarlyuga halushka hrim sokil
+
+[Kazakhstan]
+first Alikhan Nurlan Daniyar Yerlan Arman Sanzhar Madiyar Aibek Dias Temirlan Nursultan Ayan Bekzat Olzhas Rustem Adil Yernur
+last Akhmetov Omarov Seitkali Nurpeisov Zhumabaev Kairatov Serikov Abenov Iskakov Suleimenov Ospanov Mukhametov Tulegenov Baimukhanov Yesenov Kaliyev
+nick batyr tulpar barys zhigit samurkh qyran
+
+[Mongolia]
+first Temuulen Bilguun Anand Erdene Munkh Batbayar Ganbat Tuguldur Sukhbat Enkhjin Temuujin Nyamdorj Amarsanaa Bayarsaikhan Ulziibayar Khuslen Enkhbold Ochir
+last Batsaikhan Ganzorig Munkhbat Erdenebat Otgonbayar Purevdorj Tsogtbaatar Byambadorj Nyamsuren Dorjsuren Lkhagvasuren Altangerel Bayanmunkh Chuluunbaatar Gantulga
+nick bars tumen shonkhor khulan irves chono
+
+[Turkey]
+first Emre Burak Mert Yusuf Efe Kerem Arda Berk Onur Kaan Deniz Furkan
+last Yilmaz Kaya Demir Celik Sahin Yildiz Ozturk Aydin Arslan Dogan Kilic Aslan
+nick kanka reis atmaca yaman
+
+[China]
+first Wei Hao Yichen Zihao Junjie Haoran Zeyu Yuxuan Tianyu Bowen Ruiyang
+last Wang Li Zhang Liu Chen Yang Huang Zhao Wu Zhou Xu Sun
+nick xiaolong dapeng laohu baozi
+
+[Australia]
+first Lachlan Jayden Cooper Riley Mitchell Bailey Declan Zac Jarrah Flynn Angus Harrison
+last Williams Kelly Ryan Murphy Walker Nguyen Harris Martin Thompson Byrne Sheehan Doyle
+nick drongo joey bluey larrikin
+
+[Lithuania]
+first Lukas Matas Dovydas Nojus Arnas Rokas Domantas Tautvydas Mantas Karolis Edvinas Gytis Martynas Paulius Titas Simas
+last Kazlauskas Petrauskas Jankauskas Stankevicius Vasiliauskas Butkus Paulauskas Urbonas Zukauskas Kavaliauskas Ramanauskas Sakalauskas Navickas Vaitkus Adomaitis
+nick vilkas ezys bebras meska sakalas lusis
+
+[Latvia]
+first Roberts Markuss Gustavs Edgars Janis Ralfs Kristaps Ricards Arturs Niks Emils Toms Davis Rihards Martins Reinis
+last Berzins Kalnins Ozolins Jansons Liepins Krumins Balodis Zarins Vitols Eglitis Karklins Lacis Sprogis Zvirbulis Silins Vanags Grinbergs
+nick vilks kakis ezis lacis sermukslis zaltys
+
+[Estonia]
+first Rasmus Markus Karl Kristjan Robin Martin Sander Oskar Sebastian Daniel Mihkel Taavi Marten Siim Joosep
+last Tamm Saar Sepp Magi Kask Kukk Rebane Ilves Koppel Lepik Kuusk Oja Raudsepp Parn Vaher Liiv Sild
+nick karu rebane kotkas hunt siil pohi
+
+[Belarus]
+first Artsiom Aliaksei Dzmitry Ilya Kiryl Mikita Uladzislau Yahor Pavel Raman Maksim Andrei Vital Siarhei Stanislau Matvei Hleb
+last Kavalenka Navumau Hrytsuk Kazlou Zhuk Savitski Lukashevich Baradzin Marozau Kirylenka Sidarenka Vasilevich Kovalchuk Shydlouski Barysevich Yakimovich Hancharou Palazkou
+nick bulba zubr busel vaukalak sinitsa
