@@ -201,7 +201,7 @@ namespace EM26GrowthV2
                     if (!On("acad_grad") || !Graduates(s, p.Age, p.Id == old, Th.G("acad_grad_stars"), (int)Th.G("acad_grad_age"))) { left.Add(p); continue; }
                     float bar = weakestByRole.TryGetValue(Ledger.RoleOf(p), out var w) ? w : starters.Min(x => stars(x)) / 4f;
                     var seen = Since();
-                    if (squad < 7 && s >= bar && p.Age >= 17 && pool > 5 && takes(p, __0))
+                    if (squad < 7 && s >= bar && p.Age >= 17 && (pool > 5 || (pool == 5 && s >= Th.G("acad_grad_stars") - 0.001f)) && takes(p, __0))   // the top talent may leave an academy of five
                     {
                         if (DataOffers.IsInPriceList(p)) Unlist(p);
                         __1.RemoveUser(p); __0.AddUser(p); p.WantsTransfer = false; squad++; pool--; if (seen.Remove(p.Id)) Keep();
@@ -213,7 +213,7 @@ namespace EM26GrowthV2
                     if (!p.WantsTransfer) ask(p, __2);
                     if (DataOffers.IsInPriceList(p)) continue;
                     bool put = list(p, __2, false);
-                    if (logged++ < 80) Plugin.I.Log.LogInfo("growthv2: graduation - no place for " + p.Nick + " (" + s.ToString("0.00") + " stars, " + p.Age + ") at " + __0.Id + (put ? ", listed" : ", not listed"));
+                    if (put && logged++ < 80) Plugin.I.Log.LogInfo("growthv2: graduation - no place for " + p.Nick + " (" + s.ToString("0.00") + " stars, " + p.Age + ") at " + __0.Id + (put ? ", listed" : ", not listed"));
                 }
                 if (!On("acad_ask") || left.Count < 2 || (squad < 7 && young.Count > 5)) return;   // the club can still call him up: the mod's promotion decides
                 foreach (var p in left)

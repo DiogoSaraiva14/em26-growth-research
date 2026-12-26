@@ -173,3 +173,18 @@ name_from_list=0.5
 # an AI club refused an academy loan takes a 2-month stand-in free agent this much better than its weakest starter of that role
 standin_loans=1
 standin_over=0.5
+
+# logging only: the game's willingness value for every bid and move
+interest_log=1
+
+# monthly AI loans of benched seniors to a lower-placed club where they would start
+loan_pass=1
+loan_per_month=999
+loan_young_age=23
+loan_old_stars=3
+loan_min_months=9
+loan_will=0.3
+
+# AI players' mood: benched seniors sour, starters recover; sour ones may ask to leave (chance = (20 - loyalty) * mood_ask a month)
+mood_ai=1
+mood_ask=0.025

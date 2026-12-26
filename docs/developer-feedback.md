@@ -15,6 +15,7 @@ From a long-time management game player who would like this game to succeed. It 
 | Medium | Events not finished by 31 December are dropped | likely |
 | Low | A roster buyout checks wages one player at a time | traced, intent unclear |
 | Low | Morale can hold form back but never boost it | likely |
+| Medium | Player mood appears to change only for the user's club: every active AI player stayed Happy in each simulated career checked | measured; cause likely |
 | Low | Sponsors ignore a team's popularity | traced, intent unclear |
 | Low | Reloading clears form slumps | traced |
 | Low | The win-rate statistic averages maps without weighting by games played (1-0 and 10-20 shows 67%, not 35%) | traced |

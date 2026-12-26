@@ -14,3 +14,4 @@ il_dump/
 !export/sim_patched.csv
 __pycache__/
 growthv2-baseids.txt
+private/

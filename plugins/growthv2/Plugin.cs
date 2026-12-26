@@ -51,7 +51,7 @@ namespace EM26GrowthV2
             if (UsePrimes.Value && st >= 3) InstallLedger(h);
             if (st >= 3) Gen.Install(h);
             if (!Checks.Run()) Plugin.I.Log.LogError("growthv2: self-check failed");
-            SeasonCache.Hook(h, growth.Assembly); LeanMaps.Install(); AiMemory.Hook(h, growth.Assembly); StepDown.Hook(h, growth.Assembly); DebutPace.Hook(h, growth.Assembly); StallFix.Hook(h, growth.Assembly); AcademyAsk.Hook(h, growth.Assembly); Nicks.Hook(h, growth.Assembly); FastForward.Hook(h, growth.Assembly);
+            SeasonCache.Hook(h, growth.Assembly); LeanMaps.Install(); AiMemory.Hook(h, growth.Assembly); StepDown.Hook(h, growth.Assembly); DebutPace.Hook(h, growth.Assembly); StallFix.Hook(h, growth.Assembly); AcademyAsk.Hook(h, growth.Assembly); Nicks.Hook(h, growth.Assembly); Interest.Hook(h, growth.Assembly); LoanPass.Hook(h, growth.Assembly); FastForward.Hook(h, growth.Assembly);
             if (st >= 3) Fit.HookReport(h, growth.Assembly);
             if (st >= 4) Tx.Apply(h, growth, path);
         }
@@ -811,7 +811,7 @@ namespace EM26GrowthV2
     // the mod rolls its per-save files back on load: drop everything held in memory so it is read again
     public static class State
     {
-        public static void Reset() { Primes.Forget(); Fit.Forget(); Gen.Forget(); P.Forget(); AcademyAsk.Forget(); Ctx.QBar = 0.6f; Ctx.QN = 0; }
+        public static void Reset() { Primes.Forget(); Fit.Forget(); Gen.Forget(); P.Forget(); AcademyAsk.Forget(); LoanPass.Forget(); Ctx.QBar = 0.6f; Ctx.QN = 0; }
     }
 
     public static class Checks
@@ -829,7 +829,9 @@ namespace EM26GrowthV2
                 && P.LowTierBonus(4.5f, 0.5f) == 0.25f && P.LowTierBonus(4.4f, 0.5f) == 0.5f && Ledger.Streak(1, 0.2f, 1.25f, 0.15f) == 2 && Ledger.Streak(1, 0.1f, 1.25f, 0.15f) == 0 && Ledger.Streak(1, 0.2f, 1.0f, 0.15f) == 0
                 && Nicks.Blend("Pixel", "karma") == "Pixrma" && Nicks.Blend("Pixelah3", "donk") == "Pixenk" && Nicks.Blend("ab", "karma") == null && Nicks.Plain("Dąbrowski") == "Dabrowski" && Nicks.Parse(new[] { "[Poland]", "first Jan Ola", "nick a" })["poland"].First.Length == 2 && Nicks.FromName("Nikodem", "Dąbrowski", 3) == "nDabro" && Nicks.FromName("Bo", "Li", 0) == null
                 && AcademyAsk.StandInFits(3.5f, 3f, 3.2f, 0.5f) && !AcademyAsk.StandInFits(3.2f, 3f, 3.2f, 0.5f) && !AcademyAsk.StandInFits(4.5f, 3f, 3.2f, 0.5f) && AcademyAsk.Graduates(4f, 19, false, 4f, 22) && AcademyAsk.Graduates(2f, 23, false, 4f, 22) && !AcademyAsk.Graduates(2f, 23, true, 4f, 22) && !AcademyAsk.Graduates(3.9f, 22, false, 4f, 22) && AcademyAsk.Wants(3.5f, 3f, 3f, 18, 0.5f, 1f) && AcademyAsk.Wants(3f, 4f, 2f, 18, 0.5f, 1f) && !AcademyAsk.Wants(3f, 3f, 2.5f, 18, 0.5f, 1f) && !AcademyAsk.Wants(4f, 3f, 2f, 27, 0.5f, 1f)
-;
+                && LoanPass.Eligible(20, 2f, 9, 0, 0, 23, 3f, 9) && !LoanPass.Eligible(20, 2f, 8, 0, 0, 23, 3f, 9) && LoanPass.Eligible(27, 3f, 12, 100, 100, 23, 3f, 9) && !LoanPass.Eligible(27, 3f, 12, 90, 100, 23, 3f, 9) && !LoanPass.Eligible(27, 2.9f, 12, 100, 100, 23, 3f, 9)
+                && LoanPass.Eligible(27, 2f, 9, 0, 0, 23, 3f, 9, true) && !LoanPass.Eligible(27, 2f, 8, 0, 0, 23, 3f, 9, true)
+                && LoanPass.MoodStep(7, false, true) == -1 && LoanPass.MoodStep(3, false, true) == 0 && LoanPass.MoodStep(7, false, false) == 0 && LoanPass.MoodStep(3, true, true) == 2 && LoanPass.MoodStep(6, true, false) == 1 && LoanPass.MoodStep(7, true, true) == 0;
         }
     }
 
